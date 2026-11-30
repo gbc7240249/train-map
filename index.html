@@ -1165,15 +1165,16 @@
                     pathPolyline.setLatLngs(pathCoords);
                 }
 
-                const anchorPt = recentMovePoints[0];
-                const totalDisplacement = getDistanceMeters(anchorPt.lat, anchorPt.lng, lat, lng);
-                const hasValidSpeed = (speedMps !== null && !isNaN(speedMps) && speedMps > 0.6);
+                const anchorPt = recentMovePoints[recentMovePoints.length - 1] || recentMovePoints[0];
+                const stepFromAnchor = getDistanceMeters(anchorPt.lat, anchorPt.lng, lat, lng);
+                const hasValidSpeed = (speedMps !== null && !isNaN(speedMps) && speedMps >= 1.5);
+                const hasValidGpsHeading = (gpsHeading !== null && !isNaN(gpsHeading) && gpsHeading >= 0 && gpsHeading <= 360);
 
-                if (totalDisplacement >= 4 || (hasValidSpeed && stepDist >= 2)) {
+                if (stepFromAnchor >= 5 || (hasValidSpeed && hasValidGpsHeading)) {
                     let computedBearing = null;
-                    if (totalDisplacement >= 4) {
+                    if (stepFromAnchor >= 5) {
                         computedBearing = calculateBearing(anchorPt.lat, anchorPt.lng, lat, lng);
-                    } else if (gpsHeading !== null && !isNaN(gpsHeading)) {
+                    } else if (hasValidSpeed && hasValidGpsHeading) {
                         computedBearing = gpsHeading;
                     }
 
@@ -1184,8 +1185,10 @@
                         lastMoveTimestamp = now;
                     }
 
-                    recentMovePoints.push({ lat, lng, time: now });
-                    if (recentMovePoints.length > 3) recentMovePoints.shift();
+                    if (stepFromAnchor >= 3) {
+                        recentMovePoints.push({ lat, lng, time: now });
+                        if (recentMovePoints.length > 3) recentMovePoints.shift();
+                    }
                 }
             }
 
@@ -1239,9 +1242,9 @@
             const stationCoordMap = {};
             traStations.forEach(s => { stationCoordMap[s.id] = s; });
 
-            let movingNorth = null;
-            if (isMoving) {
-                movingNorth = (currentHeading >= 300 || currentHeading <= 60);
+            function getAngleDiffDeg(a, b) {
+                const diff = Math.abs(((a - b) % 360 + 540) % 360 - 180);
+                return diff;
             }
 
             const candidates = [];
@@ -1295,16 +1298,42 @@
                     }
                 }
 
+                // 以車次相鄰站點的行進向量（prevStop -> curStop -> nextStop）判斷車次實際移動方向
+                let trainCourseBearing = null;
+                if (prevStop && curStop) {
+                    const pSt = stationCoordMap[prevStop.stationId];
+                    const cSt = stationCoordMap[curStop.stationId];
+                    if (pSt && cSt && getDistanceMeters(pSt.lat, pSt.lng, cSt.lat, cSt.lng) > 50) {
+                        trainCourseBearing = calculateBearing(pSt.lat, pSt.lng, cSt.lat, cSt.lng);
+                    }
+                }
+                if (trainCourseBearing === null && curStop && nextStop) {
+                    const cSt = stationCoordMap[curStop.stationId];
+                    const nSt = stationCoordMap[nextStop.stationId];
+                    if (cSt && nSt && getDistanceMeters(cSt.lat, cSt.lng, nSt.lat, nSt.lng) > 50) {
+                        trainCourseBearing = calculateBearing(cSt.lat, cSt.lng, nSt.lat, nSt.lng);
+                    }
+                }
+                if (trainCourseBearing === null) {
+                    const refStop = nextStop || curStop;
+                    const refSt = stationCoordMap[refStop.stationId];
+                    if (refSt && getDistanceMeters(lat, lng, refSt.lat, refSt.lng) > 80) {
+                        trainCourseBearing = calculateBearing(lat, lng, refSt.lat, refSt.lng);
+                    }
+                }
+
                 let dirBonus = 0;
-                const refTargetStop = nextStop || curStop;
-                const refStObj = stationCoordMap[refTargetStop.stationId];
-                if (refStObj && Math.abs(refStObj.lat - lat) > 0.002) {
-                    const isStopNorth = refStObj.lat > lat;
-                    if (movingNorth !== null) {
-                        dirBonus = (isStopNorth === movingNorth) ? 4 : -6;
-                    } else if (train.dir === 0 || train.dir === 1) {
-                        // 台鐵 Direction: 0 順行(逆行/南下或北上依系統)，若靜止則不強行扣分
-                        dirBonus = 0;
+                if (isMoving && trainCourseBearing !== null) {
+                    const angleDiff = getAngleDiffDeg(currentHeading, trainCourseBearing);
+                    if (angleDiff <= 45) {
+                        dirBonus = 6;
+                    } else if (angleDiff <= 75) {
+                        dirBonus = 2;
+                    } else if (angleDiff <= 110) {
+                        dirBonus = -4;
+                    } else {
+                        // 移動方向與車次行進方向明顯相反（例如南下卻抓到北上車次），重扣分
+                        dirBonus = -16;
                     }
                 }
 
