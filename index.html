@@ -1286,6 +1286,14 @@
                 return d;
             }
 
+            // 有號跨午夜時間差（正值代表 nowMin 晚於 targetMin，即列車已過該站；負值代表列車尚未到該站）
+            function getSignedWrappedTimeDiffMin(nowVal, targetVal) {
+                let diff = nowVal - targetVal;
+                if (diff > 720) diff -= 1440;
+                if (diff < -720) diff += 1440;
+                return diff;
+            }
+
             const candidates = [];
 
             for (const train of traTimetables) {
@@ -1294,6 +1302,7 @@
                     ? manualDelayVal
                     : (liveInfo ? liveInfo.delayTime : 0);
 
+                // 優先挑選「時間最貼近當下且與鄰近站距合理」的停靠站索引，避免單純靠距離拉到首站/末站
                 let bestStopIdx = -1;
                 let minTimeDiff = Infinity;
                 let bestStopDist = Infinity;
@@ -1306,16 +1315,17 @@
 
                     const adjMin = train.stops[i].timeMin + effectiveDelay;
                     const diff = getWrappedTimeDiffMin(nowMin, adjMin);
-                    // 優先挑選距離使用者較近且時間最接近當下的停靠站
-                    const weightedDiff = diff + (distToUser / 1000) * 1.2;
-                    if (weightedDiff < (minTimeDiff + (bestStopDist / 1000) * 1.2)) {
+                    // 時間差權重高於空間距離，避免誤抓起點或過早的站點
+                    const weightedDiff = diff * 2.2 + (distToUser / 1000) * 0.6;
+                    const curBestWeighted = minTimeDiff * 2.2 + (bestStopDist / 1000) * 0.6;
+                    if (weightedDiff < curBestWeighted) {
                         minTimeDiff = diff;
                         bestStopDist = distToUser;
                         bestStopIdx = i;
                     }
                 }
 
-                // 若 15 公里內沒找到，改用該車次整條路線中離使用者最近且時間最相近的停靠站（適用長站距如瑞穗→玉里）
+                // 若 15 公里內沒找到，改用整條路線中時間最貼近當下且距離較近的停靠站
                 if (bestStopIdx === -1) {
                     for (let i = 0; i < train.stops.length; i++) {
                         const stObj = stationCoordMap[train.stops[i].stationId];
@@ -1323,8 +1333,9 @@
                         const distToUser = getDistanceMeters(lat, lng, stObj.lat, stObj.lng);
                         const adjMin = train.stops[i].timeMin + effectiveDelay;
                         const diff = getWrappedTimeDiffMin(nowMin, adjMin);
-                        const weightedDiff = diff + (distToUser / 1000) * 1.2;
-                        if (weightedDiff < (minTimeDiff + (bestStopDist / 1000) * 1.2)) {
+                        const weightedDiff = diff * 2.2 + (distToUser / 1000) * 0.6;
+                        const curBestWeighted = minTimeDiff * 2.2 + (bestStopDist / 1000) * 0.6;
+                        if (weightedDiff < curBestWeighted) {
                             minTimeDiff = diff;
                             bestStopDist = distToUser;
                             bestStopIdx = i;
@@ -1335,42 +1346,57 @@
                 // 放寬時刻誤差上限至 30 分鐘，避免跨站距較長（如瑞穗～玉里約 20 公里）的路途中被濾掉
                 if (bestStopIdx === -1 || minTimeDiff > 30) continue;
 
+                // 若目前已過 curStop（signedDiff > 2）且有下一站 nextStop，且下一站時間已接近或已過，將焦點往下一站對齊
+                const rawCurStop = train.stops[bestStopIdx];
+                const rawCurSignedDiff = getSignedWrappedTimeDiffMin(nowMin, rawCurStop.timeMin + effectiveDelay);
+                if (rawCurSignedDiff > 3 && bestStopIdx + 1 < train.stops.length) {
+                    const candNext = train.stops[bestStopIdx + 1];
+                    const candNextSt = stationCoordMap[candNext.stationId];
+                    const nextDist = candNextSt ? getDistanceMeters(lat, lng, candNextSt.lat, candNextSt.lng) : bestStopDist;
+                    const nextDiff = getWrappedTimeDiffMin(nowMin, candNext.timeMin + effectiveDelay);
+                    if (nextDist <= 22000 && nextDiff <= minTimeDiff + 6) {
+                        bestStopIdx = bestStopIdx + 1;
+                        minTimeDiff = nextDiff;
+                        bestStopDist = nextDist;
+                    }
+                }
+
                 const curStop = train.stops[bestStopIdx];
                 const nextStop = train.stops[bestStopIdx + 1] || null;
                 const prevStop = train.stops[bestStopIdx - 1] || null;
 
-                // 檢查目前時間是否落在前後站時間區間（含誤點與緩衝），避免跨長站距放寬時間窗時誤抓其他班次
+                // 檢查目前時間是否落在前後站時間區間（含誤點與緩衝）
                 let spanBonus = 0;
                 if (prevStop && nextStop) {
                     const prevAdj = prevStop.timeMin + effectiveDelay;
                     const nextAdj = nextStop.timeMin + effectiveDelay;
                     let inSpan = false;
                     if (nextAdj >= prevAdj) {
-                        inSpan = (nowMin >= prevAdj - 5 && nowMin <= nextAdj + 8);
+                        inSpan = (nowMin >= prevAdj - 5 && nowMin <= nextAdj + 10);
                     } else {
-                        inSpan = (nowMin >= prevAdj - 5 || nowMin <= nextAdj + 8);
+                        inSpan = (nowMin >= prevAdj - 5 || nowMin <= nextAdj + 10);
                     }
-                    spanBonus = inSpan ? 8 : -10;
+                    spanBonus = inSpan ? 10 : -12;
                 } else if (nextStop) {
                     const nextAdj = nextStop.timeMin + effectiveDelay;
                     const diffToNext = getWrappedTimeDiffMin(nowMin, nextAdj);
-                    spanBonus = diffToNext <= 20 ? 4 : -6;
+                    spanBonus = diffToNext <= 20 ? 5 : -8;
                 } else if (prevStop) {
                     const prevAdj = prevStop.timeMin + effectiveDelay;
                     const diffFromPrev = getWrappedTimeDiffMin(nowMin, prevAdj);
-                    spanBonus = diffFromPrev <= 20 ? 4 : -6;
+                    spanBonus = diffFromPrev <= 20 ? 5 : -8;
                 }
 
                 // 檢核車次沿線停靠站是否包含目前最近車站（避免僅靠單一站時間接近而誤抓未停靠／非本段班次）
-                let routeContainsNearestBonus = -4;
+                let routeContainsNearestBonus = -6;
                 if (nearestList.length > 0) {
                     const topId = nearestList[0].id;
                     const hasTop = train.stops.some(s => s.stationId === topId);
                     const hasSecond = nearestList.length > 1 && train.stops.some(s => s.stationId === nearestList[1].id);
                     if (hasTop && hasSecond) {
-                        routeContainsNearestBonus = 8;
+                        routeContainsNearestBonus = 10;
                     } else if (hasTop) {
-                        routeContainsNearestBonus = 5;
+                        routeContainsNearestBonus = 6;
                     } else if (hasSecond) {
                         routeContainsNearestBonus = 2;
                     }
@@ -1425,14 +1451,30 @@
                     } else if (angleDiff <= 95) {
                         dirBonus = -8;
                     } else {
-                        // 移動方向與車次行進方向明顯相反（例如南下卻抓到北上車次），重扣分
+                        // 移動方向與車次行進方向明顯相反，重扣分
                         dirBonus = -22;
                     }
                 }
 
-                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合路線停靠、前後站時間區間與行進方向
+                // 若 TDX 即時動態站與目前最近站落差過大（例如動態站回報在海端卻出現在池上南下），適度扣分避免誤信錯位動態
+                let liveMismatchPenalty = 0;
+                if (!useManualOverride && liveInfo && liveInfo.stationName && topStation) {
+                    const liveClean = liveInfo.stationName.replace(/站$/, "");
+                    const topClean = topStation.name.replace(/站$/, "");
+                    if (liveClean && topClean && liveClean !== topClean) {
+                        const liveSt = traStations.find(s => s.name.replace(/站$/, "") === liveClean);
+                        if (liveSt) {
+                            const liveToTopDist = getDistanceMeters(topStation.lat, topStation.lng, liveSt.lat, liveSt.lng);
+                            if (liveToTopDist > 12000) {
+                                liveMismatchPenalty = -18;
+                            }
+                        }
+                    }
+                }
+
+                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合路線停靠、前後站時間區間、行進方向與動態站合理性
                 const proximityBonus = Math.max(0, (15000 - bestStopDist) / 1000);
-                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 + routeContainsNearestBonus * 6 - minTimeDiff * 2.5;
+                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 + routeContainsNearestBonus * 6 + liveMismatchPenalty - minTimeDiff * 4.5;
                 const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
                 const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
                 const curText = fmtStopTime(curStop);
