@@ -1302,6 +1302,12 @@
                     ? manualDelayVal
                     : (liveInfo ? liveInfo.delayTime : 0);
 
+                // 先檢查車次是否停靠目前最近 1~2 站，若完全未停靠最近站，先看是否有其他候選；若都未停靠則保留作最後備援
+                const topId = nearestList.length > 0 ? nearestList[0].id : null;
+                const secondId = nearestList.length > 1 ? nearestList[1].id : null;
+                const hasTopStop = topId ? train.stops.some(s => s.stationId === topId) : false;
+                const hasSecondStop = secondId ? train.stops.some(s => s.stationId === secondId) : false;
+
                 // 優先挑選「時間最貼近當下且與鄰近站距合理」的停靠站索引，避免單純靠距離拉到首站/末站
                 let bestStopIdx = -1;
                 let minTimeDiff = Infinity;
@@ -1315,9 +1321,10 @@
 
                     const adjMin = train.stops[i].timeMin + effectiveDelay;
                     const diff = getWrappedTimeDiffMin(nowMin, adjMin);
-                    // 時間差權重高於空間距離，避免誤抓起點或過早的站點
-                    const weightedDiff = diff * 2.2 + (distToUser / 1000) * 0.6;
-                    const curBestWeighted = minTimeDiff * 2.2 + (bestStopDist / 1000) * 0.6;
+                    // 若車次有停靠最近車站，進一步優先選最近車站或時間最貼近當下的站
+                    const nearBoost = (train.stops[i].stationId === topId) ? -4 : ((train.stops[i].stationId === secondId) ? -2 : 0);
+                    const weightedDiff = diff * 2.4 + (distToUser / 1000) * 0.5 + nearBoost;
+                    const curBestWeighted = minTimeDiff * 2.4 + (bestStopDist / 1000) * 0.5;
                     if (weightedDiff < curBestWeighted) {
                         minTimeDiff = diff;
                         bestStopDist = distToUser;
@@ -1333,8 +1340,8 @@
                         const distToUser = getDistanceMeters(lat, lng, stObj.lat, stObj.lng);
                         const adjMin = train.stops[i].timeMin + effectiveDelay;
                         const diff = getWrappedTimeDiffMin(nowMin, adjMin);
-                        const weightedDiff = diff * 2.2 + (distToUser / 1000) * 0.6;
-                        const curBestWeighted = minTimeDiff * 2.2 + (bestStopDist / 1000) * 0.6;
+                        const weightedDiff = diff * 2.4 + (distToUser / 1000) * 0.5;
+                        const curBestWeighted = minTimeDiff * 2.4 + (bestStopDist / 1000) * 0.5;
                         if (weightedDiff < curBestWeighted) {
                             minTimeDiff = diff;
                             bestStopDist = distToUser;
@@ -1346,7 +1353,7 @@
                 // 放寬時刻誤差上限至 30 分鐘，避免跨站距較長（如瑞穗～玉里約 20 公里）的路途中被濾掉
                 if (bestStopIdx === -1 || minTimeDiff > 30) continue;
 
-                // 若目前已過 curStop（signedDiff > 2）且有下一站 nextStop，且下一站時間已接近或已過，將焦點往下一站對齊
+                // 若目前已過 curStop（signedDiff > 3）且有下一站 nextStop，且下一站時間已接近或已過，將焦點往下一站對齊
                 const rawCurStop = train.stops[bestStopIdx];
                 const rawCurSignedDiff = getSignedWrappedTimeDiffMin(nowMin, rawCurStop.timeMin + effectiveDelay);
                 if (rawCurSignedDiff > 3 && bestStopIdx + 1 < train.stops.length) {
@@ -1376,43 +1383,41 @@
                     } else {
                         inSpan = (nowMin >= prevAdj - 5 || nowMin <= nextAdj + 10);
                     }
-                    spanBonus = inSpan ? 10 : -12;
+                    spanBonus = inSpan ? 12 : -15;
                 } else if (nextStop) {
                     const nextAdj = nextStop.timeMin + effectiveDelay;
                     const diffToNext = getWrappedTimeDiffMin(nowMin, nextAdj);
-                    spanBonus = diffToNext <= 20 ? 5 : -8;
+                    spanBonus = diffToNext <= 20 ? 5 : -10;
                 } else if (prevStop) {
                     const prevAdj = prevStop.timeMin + effectiveDelay;
                     const diffFromPrev = getWrappedTimeDiffMin(nowMin, prevAdj);
-                    spanBonus = diffFromPrev <= 20 ? 5 : -8;
+                    spanBonus = diffFromPrev <= 20 ? 5 : -10;
                 }
 
-                // 檢核車次沿線停靠站是否包含目前最近車站（避免僅靠單一站時間接近而誤抓未停靠／非本段班次）
-                let routeContainsNearestBonus = -6;
+                // 檢核車次沿線停靠站是否包含目前最近車站（未停靠最近站給予較重扣分，避免誤抓像 4542 這類區間車/其他路線車次）
+                let routeContainsNearestBonus = -14;
                 if (nearestList.length > 0) {
-                    const topId = nearestList[0].id;
-                    const hasTop = train.stops.some(s => s.stationId === topId);
-                    const hasSecond = nearestList.length > 1 && train.stops.some(s => s.stationId === nearestList[1].id);
-                    if (hasTop && hasSecond) {
-                        routeContainsNearestBonus = 10;
-                    } else if (hasTop) {
-                        routeContainsNearestBonus = 6;
-                    } else if (hasSecond) {
-                        routeContainsNearestBonus = 2;
+                    if (hasTopStop && hasSecondStop) {
+                        routeContainsNearestBonus = 14;
+                    } else if (hasTopStop) {
+                        routeContainsNearestBonus = 9;
+                    } else if (hasSecondStop) {
+                        routeContainsNearestBonus = 3;
                     }
                 }
 
+                // 若有動態站資訊且車次有停靠最近站，加分；若動態站與最近站相差太遠則扣分
                 let stationMatchBonus = 0;
                 if (nearestList.length > 0 && curStop.stationId === nearestList[0].id) {
-                    stationMatchBonus += 8;
+                    stationMatchBonus += 10;
                 } else if (nearbyStationIds.has(curStop.stationId)) {
-                    stationMatchBonus += 5;
+                    stationMatchBonus += 6;
                 }
                 for (let offset = -2; offset <= 2; offset++) {
                     const idx = bestStopIdx + offset;
                     if (idx >= 0 && idx < train.stops.length) {
                         if (nearbyStationIds.has(train.stops[idx].stationId)) {
-                            stationMatchBonus = Math.max(stationMatchBonus, 4 - Math.abs(offset));
+                            stationMatchBonus = Math.max(stationMatchBonus, 5 - Math.abs(offset));
                         }
                     }
                 }
@@ -1445,18 +1450,18 @@
                 if (isMoving && trainCourseBearing !== null) {
                     const angleDiff = getAngleDiffDeg(currentHeading, trainCourseBearing);
                     if (angleDiff <= 45) {
-                        dirBonus = 8;
+                        dirBonus = 10;
                     } else if (angleDiff <= 75) {
-                        dirBonus = 2;
+                        dirBonus = 3;
                     } else if (angleDiff <= 95) {
-                        dirBonus = -8;
+                        dirBonus = -10;
                     } else {
                         // 移動方向與車次行進方向明顯相反，重扣分
-                        dirBonus = -22;
+                        dirBonus = -26;
                     }
                 }
 
-                // 若 TDX 即時動態站與目前最近站落差過大（例如動態站回報在海端卻出現在池上南下），適度扣分避免誤信錯位動態
+                // 若 TDX 即時動態站與目前最近站落差過大，適度扣分避免誤信錯位動態
                 let liveMismatchPenalty = 0;
                 if (!useManualOverride && liveInfo && liveInfo.stationName && topStation) {
                     const liveClean = liveInfo.stationName.replace(/站$/, "");
@@ -1466,7 +1471,7 @@
                         if (liveSt) {
                             const liveToTopDist = getDistanceMeters(topStation.lat, topStation.lng, liveSt.lat, liveSt.lng);
                             if (liveToTopDist > 12000) {
-                                liveMismatchPenalty = -18;
+                                liveMismatchPenalty = -22;
                             }
                         }
                     }
@@ -1474,7 +1479,7 @@
 
                 // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合路線停靠、前後站時間區間、行進方向與動態站合理性
                 const proximityBonus = Math.max(0, (15000 - bestStopDist) / 1000);
-                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 + routeContainsNearestBonus * 6 + liveMismatchPenalty - minTimeDiff * 4.5;
+                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 + routeContainsNearestBonus * 7 + liveMismatchPenalty - minTimeDiff * 4.5;
                 const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
                 const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
                 const curText = fmtStopTime(curStop);
@@ -1487,14 +1492,18 @@
                     effectiveDelay,
                     isManualOverride: useManualOverride,
                     liveStationName: liveInfo ? liveInfo.stationName : "",
-                    segText: `${prevText} → ${curText} → ${nextText}`
+                    segText: `${prevText} → ${curText} → ${nextText}`,
+                    stopsOnRoute: hasTopStop || hasSecondStop
                 });
             }
 
-            candidates.sort((a, b) => b.score - a.score);
+            // 若有停靠目前最近 1~2 站的候選車次，優先排除完全未停靠最近站點的車次
+            const routeMatchedCandidates = candidates.filter(c => c.stopsOnRoute);
+            const pool = routeMatchedCandidates.length > 0 ? routeMatchedCandidates : candidates;
+            pool.sort((a, b) => b.score - a.score);
 
-            if (candidates.length > 0) {
-                const best = candidates[0];
+            if (pool.length > 0) {
+                const best = pool[0];
                 const t = best.train;
 
                 const delayShort = best.effectiveDelay > 0
@@ -1522,8 +1531,8 @@
                 if (best.liveStationName) {
                     subHtml += `（TDX 動態站：${best.liveStationName}）`;
                 }
-                if (candidates.length > 1) {
-                    subHtml += `<br>其他候選：${formatFullTrainLabel(candidates[1].train.trainType, candidates[1].train.trainNo)}（往${candidates[1].train.destName}）`;
+                if (pool.length > 1) {
+                    subHtml += `<br>其他候選：${formatFullTrainLabel(pool[1].train.trainType, pool[1].train.trainNo)}（往${pool[1].train.destName}）`;
                 }
                 trainSubDisplay.innerHTML = subHtml;
             } else {
