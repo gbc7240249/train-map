@@ -521,6 +521,7 @@
             </button>
             <button id="followBtn" class="btn-secondary locked">視角鎖定：開</button>
             <button type="button" id="refreshTdxBtn" class="btn-secondary">更新誤點</button>
+            <button type="button" id="rematchTrainBtn" class="btn-secondary">刷新車次</button>
         </div>
 
         <div id="errorMsg" class="error-msg"></div>
@@ -714,10 +715,77 @@
             }
         });
 
+        const rematchTrainBtn = document.getElementById('rematchTrainBtn');
+        let isRematchingTrain = false;
+        if (rematchTrainBtn) {
+            rematchTrainBtn.addEventListener('click', async () => {
+                if (isRematchingTrain) return;
+                isRematchingTrain = true;
+                const origText = rematchTrainBtn.textContent;
+                rematchTrainBtn.textContent = '比對中...';
+                rematchTrainBtn.disabled = true;
+                try {
+                    if (traTimetables.length === 0 || traStations.length === 0) {
+                        await syncTdxAll(true);
+                    }
+                    const lat = (targetLat !== null) ? targetLat : currentLat;
+                    const lng = (targetLng !== null) ? targetLng : currentLng;
+                    if (lat !== null && lng !== null) {
+                        matchTraTrain(lat, lng);
+                    } else if (navigator.geolocation) {
+                        navigator.geolocation.getCurrentPosition(
+                            (pos) => {
+                                onPositionUpdate(pos);
+                                matchTraTrain(pos.coords.latitude, pos.coords.longitude);
+                            },
+                            (err) => onPositionError(err),
+                            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                        );
+                    }
+                    const now = new Date();
+                    const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+                    rematchTrainBtn.textContent = `已刷新 ${stamp}`;
+                    setTimeout(() => {
+                        if (!isRematchingTrain) rematchTrainBtn.textContent = origText;
+                    }, 2000);
+                } catch (e) {
+                    rematchTrainBtn.textContent = origText;
+                    showError(`重新比對車次失敗：${e.message}`);
+                } finally {
+                    isRematchingTrain = false;
+                    rematchTrainBtn.disabled = false;
+                }
+            });
+        }
+
+        let isRefreshingDelay = false;
         refreshTdxBtn.addEventListener('click', async () => {
-            await syncTdxLiveBoard(true);
-            if (targetLat !== null && targetLng !== null) {
-                matchTraTrain(targetLat, targetLng);
+            if (isRefreshingDelay) return;
+            isRefreshingDelay = true;
+            const origText = refreshTdxBtn.textContent;
+            refreshTdxBtn.textContent = '更新中...';
+            refreshTdxBtn.disabled = true;
+            try {
+                if (traTimetables.length === 0 || traStations.length === 0) {
+                    await syncTdxAll(true);
+                } else {
+                    await syncTdxLiveBoard(true);
+                }
+                if (targetLat !== null && targetLng !== null) {
+                    matchTraTrain(targetLat, targetLng);
+                }
+                const now = new Date();
+                const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+                refreshTdxBtn.textContent = `已更新 ${stamp}`;
+                setTimeout(() => {
+                    if (!isRefreshingDelay) refreshTdxBtn.textContent = origText;
+                }, 2500);
+            } catch (e) {
+                refreshTdxBtn.textContent = origText;
+                showError(`更新誤點失敗：${e.message}`);
+            } finally {
+                isRefreshingDelay = false;
+                refreshTdxBtn.disabled = false;
             }
         });
 
@@ -1148,7 +1216,7 @@
 
             const nearbyStationIds = new Set(nearestList.map(s => s.id));
             const topStation = nearestList[0];
-            const MAX_STATION_DIST_METERS = 10000;
+            const MAX_STATION_DIST_METERS = 3000;
             const stationCoordMap = {};
             traStations.forEach(s => { stationCoordMap[s.id] = s; });
 
@@ -1167,6 +1235,7 @@
 
                 let bestStopIdx = -1;
                 let minTimeDiff = Infinity;
+                let bestStopDist = Infinity;
 
                 for (let i = 0; i < train.stops.length; i++) {
                     const stObj = stationCoordMap[train.stops[i].stationId];
@@ -1176,20 +1245,29 @@
 
                     const adjMin = train.stops[i].timeMin + effectiveDelay;
                     const diff = Math.abs(nowMin - adjMin);
-                    if (diff < minTimeDiff) {
+                    // 優先挑選距離使用者較近且時間最接近當下的停靠站
+                    const weightedDiff = diff + (distToUser / 1000) * 1.2;
+                    if (weightedDiff < (minTimeDiff + (bestStopDist / 1000) * 1.2)) {
                         minTimeDiff = diff;
+                        bestStopDist = distToUser;
                         bestStopIdx = i;
                     }
                 }
 
-                if (bestStopIdx === -1 || minTimeDiff > 35) continue;
+                // 在 3 公里內，若與最近停靠站時刻相差超過 3 分鐘，則排除
+                if (bestStopIdx === -1 || minTimeDiff > 3) continue;
 
                 const curStop = train.stops[bestStopIdx];
                 const nextStop = train.stops[bestStopIdx + 1] || null;
                 const prevStop = train.stops[bestStopIdx - 1] || null;
 
                 let stationMatchBonus = 0;
-                for (let offset = -3; offset <= 3; offset++) {
+                if (nearestList.length > 0 && curStop.stationId === nearestList[0].id) {
+                    stationMatchBonus += 8;
+                } else if (nearbyStationIds.has(curStop.stationId)) {
+                    stationMatchBonus += 5;
+                }
+                for (let offset = -2; offset <= 2; offset++) {
                     const idx = bestStopIdx + offset;
                     if (idx >= 0 && idx < train.stops.length) {
                         if (nearbyStationIds.has(train.stops[idx].stationId)) {
@@ -1199,15 +1277,21 @@
                 }
 
                 let dirBonus = 0;
-                if (movingNorth !== null && nextStop) {
-                    const nextStObj = traStations.find(s => s.id === nextStop.stationId);
-                    if (nextStObj) {
-                        const isNextNorth = nextStObj.lat > lat;
-                        dirBonus = (isNextNorth === movingNorth) ? 3 : -4;
+                const refTargetStop = nextStop || curStop;
+                const refStObj = stationCoordMap[refTargetStop.stationId];
+                if (refStObj && Math.abs(refStObj.lat - lat) > 0.002) {
+                    const isStopNorth = refStObj.lat > lat;
+                    if (movingNorth !== null) {
+                        dirBonus = (isStopNorth === movingNorth) ? 4 : -6;
+                    } else if (train.dir === 0 || train.dir === 1) {
+                        // 台鐵 Direction: 0 順行(逆行/南下或北上依系統)，若靜止則不強行扣分
+                        dirBonus = 0;
                     }
                 }
 
-                const score = stationMatchBonus * 10 + dirBonus * 6 - minTimeDiff;
+                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高
+                const proximityBonus = Math.max(0, (3000 - bestStopDist) / 1000);
+                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 - minTimeDiff * 2;
                 const prevText = prevStop ? `${prevStop.stationName}(${minToHhmm(prevStop.timeMin + effectiveDelay)})` : "起點";
                 const nextText = nextStop ? `${nextStop.stationName}(${minToHhmm(nextStop.timeMin + effectiveDelay)})` : "終點";
 
