@@ -142,12 +142,14 @@
         }
         .btn-group {
             display: flex;
+            flex-wrap: wrap;
             gap: 6px;
         }
         .btn-primary {
-            flex: 1.4;
-            padding: 8px 12px;
-            font-size: 0.88rem;
+            flex: 1 1 110px;
+            min-width: 100px;
+            padding: 7px 10px;
+            font-size: 0.84rem;
             font-weight: 600;
             color: #ffffff;
             background-color: #2563eb;
@@ -158,20 +160,64 @@
             justify-content: center;
             align-items: center;
             gap: 5px;
+            white-space: nowrap;
         }
         .btn-primary:active {
             background-color: #1d4ed8;
         }
         .btn-secondary {
-            flex: 1;
-            padding: 8px 8px;
-            font-size: 0.78rem;
+            flex: 1 1 calc(25% - 6px);
+            min-width: 72px;
+            padding: 7px 6px;
+            font-size: 0.74rem;
             font-weight: 600;
             color: #475569;
             background-color: #f1f5f9;
             border: 1px solid #cbd5e1;
             border-radius: 8px;
             cursor: pointer;
+            white-space: nowrap;
+            text-align: center;
+        }
+        @media (max-width: 480px) {
+            .control-panel {
+                padding: 8px 10px;
+            }
+            .btn-group {
+                gap: 5px;
+            }
+            .btn-primary {
+                flex: 1 1 100%;
+                padding: 7px 10px;
+                font-size: 0.82rem;
+            }
+            .btn-secondary {
+                flex: 1 1 calc(25% - 4px);
+                min-width: 0;
+                padding: 6px 4px;
+                font-size: 0.7rem;
+                letter-spacing: -0.02em;
+            }
+            .train-header {
+                flex-wrap: wrap;
+                gap: 4px;
+            }
+            .train-no {
+                font-size: 0.9rem;
+            }
+        }
+        @media (min-width: 640px) {
+            .btn-group {
+                flex-wrap: nowrap;
+            }
+            .btn-primary {
+                flex: 1.35;
+            }
+            .btn-secondary {
+                flex: 1;
+                font-size: 0.78rem;
+                padding: 8px 8px;
+            }
         }
         .btn-secondary.locked,
         .btn-secondary.active-mode {
@@ -291,6 +337,8 @@
             width: 100%;
             height: 100%;
             display: none;
+            transform-origin: center center;
+            will-change: transform;
         }
         .map-placeholder {
             position: absolute;
@@ -522,7 +570,7 @@
                 現在位置
             </button>
             <button id="followBtn" class="btn-secondary locked">視角鎖定：開</button>
-            <button type="button" id="orientBtn" class="btn-secondary" title="切換定位點朝向為正北或朝螢幕上方（跟隨行進/裝置朝向）">朝向：正北</button>
+            <button type="button" id="orientBtn" class="btn-secondary" title="切換地圖跟隨行進朝向轉動或固定正北">地圖：正北</button>
             <button type="button" id="refreshTdxBtn" class="btn-secondary">更新誤點</button>
             <button type="button" id="rematchTrainBtn" class="btn-secondary">刷新車次</button>
         </div>
@@ -614,9 +662,10 @@
         let targetHeading = 0;
         let isMoving = false;
         let lastMoveTimestamp = 0;
-        // 'north': 地圖正北朝上，定位點扇形/箭頭依真實方位角指向對應方向
-        // 'up': 按下切換後，朝向/定位點指示轉向螢幕上方（以目前移動/方位角為基準對齊螢幕上方）
+        // 'north': 地圖正北朝上（旋轉 0deg），定位點扇形/箭頭依真實方位角指向對應方向
+        // 'up': 地圖跟著朝向轉動（旋轉 -currentHeading deg），讓行進/朝向對齊螢幕上方，同時保持箭頭/扇形朝上
         let headingMode = 'north';
+        let currentMapRotation = 0;
 
         let lastGeocodeTime = 0;
         let lastGeocodeLat = null;
@@ -877,14 +926,25 @@
             followBtn.classList.toggle('locked', isAutoFollow);
         }
 
+        function applyMapTransform(deg) {
+            if (!mapEl) return;
+            const norm = ((deg % 360) + 360) % 360;
+            // 矩形旋轉 45° 時對角線放大約 √2 ≈ 1.42 倍，適度放大避免四角露白
+            const rad = (norm * Math.PI) / 180;
+            const scale = Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad));
+            mapEl.style.transform = `scale(${scale.toFixed(4)}) rotate(${deg.toFixed(2)}deg)`;
+        }
+
         function updateOrientButtonUI() {
             if (!orientBtn) return;
             if (headingMode === 'up') {
-                orientBtn.textContent = '朝向：螢幕上';
+                orientBtn.textContent = '地圖：跟隨轉向';
                 orientBtn.classList.add('active-mode');
             } else {
-                orientBtn.textContent = '朝向：正北';
+                orientBtn.textContent = '地圖：正北';
                 orientBtn.classList.remove('active-mode');
+                currentMapRotation = 0;
+                applyMapTransform(0);
             }
         }
 
@@ -1597,28 +1657,40 @@
                 let delta = ((targetHeading - currentHeading + 540) % 360) - 180;
                 currentHeading = (currentHeading + delta * 0.2 + 360) % 360;
 
-                // 若切到「朝向：螢幕上」，將定位點朝向指示轉向螢幕上方（0deg）；「朝向：正北」則依真實方位角旋轉
-                const visualAngle = (headingMode === 'up') ? 0 : currentHeading;
+                if (headingMode === 'up') {
+                    // 地圖逆時針轉 -currentHeading，使目前朝向指往螢幕上方（0deg），同時箭頭相對於旋轉後地圖仍指往螢幕上方（+currentHeading）
+                    const desiredMapRot = -currentHeading;
+                    let mapDelta = ((desiredMapRot - currentMapRotation + 540) % 360) - 180;
+                    currentMapRotation += mapDelta * 0.2;
+                    applyMapTransform(currentMapRotation);
 
-                if (rotator) {
-                    rotator.classList.add('visible');
-                    rotator.style.transform = `rotate(${visualAngle}deg)`;
+                    if (rotator) {
+                        rotator.classList.add('visible');
+                        rotator.style.transform = `rotate(${currentHeading}deg)`;
+                    }
+                } else {
+                    if (currentMapRotation !== 0) {
+                        currentMapRotation = 0;
+                        applyMapTransform(0);
+                    }
+                    if (rotator) {
+                        rotator.classList.add('visible');
+                        rotator.style.transform = `rotate(${currentHeading}deg)`;
+                    }
                 }
 
                 const rounded = Math.round(currentHeading) % 360;
-                const modeLabel = (headingMode === 'up') ? '螢幕上方' : `${headingToCardinal(rounded)} ${rounded}°`;
-                headingDisplay.textContent = `朝向：${modeLabel}`;
+                headingDisplay.textContent = `朝向：${headingToCardinal(rounded)} ${rounded}°`;
                 headingDisplay.classList.add('moving');
             } else {
-                if (rotator) {
-                    if (headingMode === 'up') {
-                        rotator.classList.add('visible');
-                        rotator.style.transform = 'rotate(0deg)';
-                    } else {
-                        rotator.classList.remove('visible');
-                    }
+                if (headingMode === 'north' && currentMapRotation !== 0) {
+                    currentMapRotation = 0;
+                    applyMapTransform(0);
                 }
-                headingDisplay.textContent = (headingMode === 'up') ? '朝向：螢幕上方（靜止）' : '移動方向：靜止中';
+                if (rotator) {
+                    rotator.classList.remove('visible');
+                }
+                headingDisplay.textContent = '移動方向：靜止中';
                 headingDisplay.classList.remove('moving');
             }
 
