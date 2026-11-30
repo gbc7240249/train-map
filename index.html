@@ -1270,7 +1270,7 @@
 
             const nearbyStationIds = new Set(nearestList.map(s => s.id));
             const topStation = nearestList[0];
-            const MAX_STATION_DIST_METERS = 6000;
+            const MAX_STATION_DIST_METERS = 15000;
             const stationCoordMap = {};
             traStations.forEach(s => { stationCoordMap[s.id] = s; });
 
@@ -1309,7 +1309,7 @@
                 }
 
                 // 在 6 公里內，若與最近停靠站時刻相差超過 8 分鐘，則排除
-                if (bestStopIdx === -1 || minTimeDiff > 8) continue;
+                if (bestStopIdx === -1 || minTimeDiff > 15) continue;
 
                 const curStop = train.stops[bestStopIdx];
                 const nextStop = train.stops[bestStopIdx + 1] || null;
@@ -1370,7 +1370,7 @@
                 }
 
                 // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高
-                const proximityBonus = Math.max(0, (6000 - bestStopDist) / 1000);
+                const proximityBonus = Math.max(0, (15000 - bestStopDist) / 1000);
                 const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 - minTimeDiff * 2;
                 const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
                 const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
