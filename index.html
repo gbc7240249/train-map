@@ -489,6 +489,7 @@
     <div class="header">
         <h1>TDX 台鐵即時車次辨識</h1>
         <div class="header-actions">
+            <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <div id="statusBadge" class="status-badge">
                 <span class="status-dot"></span>
                 <span id="statusText">待機中</span>
@@ -496,7 +497,7 @@
         </div>
     </div>
 
-    <div class="control-panel">
+    <div id="controlPanel" class="control-panel">
         <div id="apiPanel" class="api-panel" style="display:none !important;">
             <div class="api-panel-title">
                 <span>TDX OAuth2 憑證設定</span>
@@ -660,6 +661,21 @@
         const sheetHeader = document.getElementById('sheetHeader');
         const sheetToggleBtn = document.getElementById('sheetToggleBtn');
 
+        // 介面上方控制區收合/展開切換
+        const topCollapseBtn = document.getElementById('topCollapseBtn');
+        const controlPanelEl = document.getElementById('controlPanel');
+        let isTopCollapsed = false;
+        if (topCollapseBtn && controlPanelEl) {
+            topCollapseBtn.addEventListener('click', () => {
+                isTopCollapsed = !isTopCollapsed;
+                controlPanelEl.style.display = isTopCollapsed ? 'none' : '';
+                topCollapseBtn.textContent = isTopCollapsed ? '展開 ▼' : '收合 ▲';
+                if (map) {
+                    setTimeout(() => map.invalidateSize(), 50);
+                }
+            });
+        }
+
         // 底部抽屜展開/收合切換
         sheetHeader.addEventListener('click', () => {
             const expanded = bottomSheet.classList.toggle('expanded');
@@ -730,9 +746,25 @@
                     }
                     const lat = (targetLat !== null) ? targetLat : currentLat;
                     const lng = (targetLng !== null) ? targetLng : currentLng;
-                    if (lat !== null && lng !== null) {
+                    if (navigator.geolocation) {
+                        navigator.geolocation.getCurrentPosition(
+                            (pos) => {
+                                onPositionUpdate(pos);
+                                matchTraTrain(pos.coords.latitude, pos.coords.longitude);
+                            },
+                            (err) => {
+                                if (lat !== null && lng !== null) {
+                                    matchTraTrain(lat, lng);
+                                } else {
+                                    onPositionError(err);
+                                }
+                            },
+                            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                        );
+                    } else if (lat !== null && lng !== null) {
                         matchTraTrain(lat, lng);
-                    } else if (navigator.geolocation) {
+                    }
+                    if (false) {
                         navigator.geolocation.getCurrentPosition(
                             (pos) => {
                                 onPositionUpdate(pos);
