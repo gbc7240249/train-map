@@ -514,7 +514,9 @@
             position: absolute;
             left: 50%;
             top: 44px;
-            transform: translateX(-50%);
+            transform: translateX(-50%) rotate(0deg);
+            transform-origin: center center;
+            will-change: transform;
             background: rgba(15, 23, 42, 0.92);
             color: #ffffff;
             border: 1px solid rgba(147, 197, 253, 0.75);
@@ -933,6 +935,11 @@
             const rad = (norm * Math.PI) / 180;
             const scale = Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad));
             mapEl.style.transform = `scale(${scale.toFixed(4)}) rotate(${deg.toFixed(2)}deg)`;
+
+            const tagEl = document.getElementById('gmapTrainTag');
+            if (tagEl) {
+                tagEl.style.transform = `translateX(-50%) rotate(${(-deg).toFixed(2)}deg)`;
+            }
         }
 
         function updateOrientButtonUI() {
