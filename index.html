@@ -1361,6 +1361,21 @@
                     spanBonus = diffFromPrev <= 20 ? 4 : -6;
                 }
 
+                // 檢核車次沿線停靠站是否包含目前最近車站（避免僅靠單一站時間接近而誤抓未停靠／非本段班次）
+                let routeContainsNearestBonus = -4;
+                if (nearestList.length > 0) {
+                    const topId = nearestList[0].id;
+                    const hasTop = train.stops.some(s => s.stationId === topId);
+                    const hasSecond = nearestList.length > 1 && train.stops.some(s => s.stationId === nearestList[1].id);
+                    if (hasTop && hasSecond) {
+                        routeContainsNearestBonus = 8;
+                    } else if (hasTop) {
+                        routeContainsNearestBonus = 5;
+                    } else if (hasSecond) {
+                        routeContainsNearestBonus = 2;
+                    }
+                }
+
                 let stationMatchBonus = 0;
                 if (nearestList.length > 0 && curStop.stationId === nearestList[0].id) {
                     stationMatchBonus += 8;
@@ -1415,9 +1430,9 @@
                     }
                 }
 
-                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合前後站時間區間與行進方向
+                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合路線停靠、前後站時間區間與行進方向
                 const proximityBonus = Math.max(0, (15000 - bestStopDist) / 1000);
-                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 - minTimeDiff * 2.5;
+                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 + routeContainsNearestBonus * 6 - minTimeDiff * 2.5;
                 const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
                 const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
                 const curText = fmtStopTime(curStop);
