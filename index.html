@@ -981,7 +981,7 @@
                 traTimetables = trainList.map(item => {
                     const info = item.TrainInfo || {};
                     const stopTimes = Array.isArray(item.StopTimes) ? item.StopTimes : [];
-                    const parsedStops = stopTimes.map(st => {
+                    const rawStops = stopTimes.map(st => {
                         const sid = String(st.StationID);
                         const sname = (st.StationName && st.StationName.Zh_tw) || stationNameMap[sid] || sid;
                         const arr = hhmmToMin(st.ArrivalTime);
@@ -990,9 +990,28 @@
                         return {
                             stationId: sid,
                             stationName: sname,
-                            timeMin: validMin
+                            timeMin: validMin,
+                            interpolated: false
                         };
-                    }).filter(s => s.timeMin !== null);
+                    });
+
+                    // 若遇到無到離站時間的通過站，以相鄰兩個有時間的站點做線性內插推算通過時間
+                    for (let i = 0; i < rawStops.length; i++) {
+                        if (rawStops[i].timeMin !== null) continue;
+                        let prevIdx = i - 1;
+                        while (prevIdx >= 0 && rawStops[prevIdx].timeMin === null) prevIdx--;
+                        let nextIdx = i + 1;
+                        while (nextIdx < rawStops.length && rawStops[nextIdx].timeMin === null) nextIdx++;
+
+                        if (prevIdx >= 0 && nextIdx < rawStops.length) {
+                            const span = nextIdx - prevIdx;
+                            const ratio = (i - prevIdx) / span;
+                            rawStops[i].timeMin = rawStops[prevIdx].timeMin + (rawStops[nextIdx].timeMin - rawStops[prevIdx].timeMin) * ratio;
+                            rawStops[i].interpolated = true;
+                        }
+                    }
+
+                    const parsedStops = rawStops.filter(s => s.timeMin !== null);
 
                     const trainTypeZh = (info.TrainTypeName && info.TrainTypeName.Zh_tw) || info.TrainTypeCode || "列車";
                     const destZh = (info.EndingStationName && info.EndingStationName.Zh_tw) || info.EndingStationID || "";
@@ -1292,8 +1311,10 @@
                 // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高
                 const proximityBonus = Math.max(0, (3000 - bestStopDist) / 1000);
                 const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 - minTimeDiff * 2;
-                const prevText = prevStop ? `${prevStop.stationName}(${minToHhmm(prevStop.timeMin + effectiveDelay)})` : "起點";
-                const nextText = nextStop ? `${nextStop.stationName}(${minToHhmm(nextStop.timeMin + effectiveDelay)})` : "終點";
+                const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
+                const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
+                const curText = fmtStopTime(curStop);
+                const nextText = nextStop ? fmtStopTime(nextStop) : "終點";
 
                 candidates.push({
                     train,
@@ -1302,7 +1323,7 @@
                     effectiveDelay,
                     isManualOverride: useManualOverride,
                     liveStationName: liveInfo ? liveInfo.stationName : "",
-                    segText: `${prevText} → ${curStop.stationName} → ${nextText}`
+                    segText: `${prevText} → ${curText} → ${nextText}`
                 });
             }
 
