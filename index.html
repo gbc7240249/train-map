@@ -1270,13 +1270,20 @@
 
             const nearbyStationIds = new Set(nearestList.map(s => s.id));
             const topStation = nearestList[0];
-            const MAX_STATION_DIST_METERS = 6000;
+            const MAX_STATION_DIST_METERS = 15000;
             const stationCoordMap = {};
             traStations.forEach(s => { stationCoordMap[s.id] = s; });
 
             function getAngleDiffDeg(a, b) {
                 const diff = Math.abs(((a - b) % 360 + 540) % 360 - 180);
                 return diff;
+            }
+
+            // 跨午夜時間差計算（支援 23:55 與 00:05 這種跨日時刻）
+            function getWrappedTimeDiffMin(aMin, bMin) {
+                let d = Math.abs(aMin - bMin);
+                if (d > 720) d = 1440 - d;
+                return d;
             }
 
             const candidates = [];
@@ -1298,7 +1305,7 @@
                     if (distToUser > MAX_STATION_DIST_METERS) continue;
 
                     const adjMin = train.stops[i].timeMin + effectiveDelay;
-                    const diff = Math.abs(nowMin - adjMin);
+                    const diff = getWrappedTimeDiffMin(nowMin, adjMin);
                     // 優先挑選距離使用者較近且時間最接近當下的停靠站
                     const weightedDiff = diff + (distToUser / 1000) * 1.2;
                     if (weightedDiff < (minTimeDiff + (bestStopDist / 1000) * 1.2)) {
@@ -1308,12 +1315,51 @@
                     }
                 }
 
-                // 在 6 公里內，若與最近停靠站時刻相差超過 8 分鐘，則排除
-                if (bestStopIdx === -1 || minTimeDiff > 8) continue;
+                // 若 15 公里內沒找到，改用該車次整條路線中離使用者最近且時間最相近的停靠站（適用長站距如瑞穗→玉里）
+                if (bestStopIdx === -1) {
+                    for (let i = 0; i < train.stops.length; i++) {
+                        const stObj = stationCoordMap[train.stops[i].stationId];
+                        if (!stObj) continue;
+                        const distToUser = getDistanceMeters(lat, lng, stObj.lat, stObj.lng);
+                        const adjMin = train.stops[i].timeMin + effectiveDelay;
+                        const diff = getWrappedTimeDiffMin(nowMin, adjMin);
+                        const weightedDiff = diff + (distToUser / 1000) * 1.2;
+                        if (weightedDiff < (minTimeDiff + (bestStopDist / 1000) * 1.2)) {
+                            minTimeDiff = diff;
+                            bestStopDist = distToUser;
+                            bestStopIdx = i;
+                        }
+                    }
+                }
+
+                // 放寬時刻誤差上限至 30 分鐘，避免跨站距較長（如瑞穗～玉里約 20 公里）的路途中被濾掉
+                if (bestStopIdx === -1 || minTimeDiff > 30) continue;
 
                 const curStop = train.stops[bestStopIdx];
                 const nextStop = train.stops[bestStopIdx + 1] || null;
                 const prevStop = train.stops[bestStopIdx - 1] || null;
+
+                // 檢查目前時間是否落在前後站時間區間（含誤點與緩衝），避免跨長站距放寬時間窗時誤抓其他班次
+                let spanBonus = 0;
+                if (prevStop && nextStop) {
+                    const prevAdj = prevStop.timeMin + effectiveDelay;
+                    const nextAdj = nextStop.timeMin + effectiveDelay;
+                    let inSpan = false;
+                    if (nextAdj >= prevAdj) {
+                        inSpan = (nowMin >= prevAdj - 5 && nowMin <= nextAdj + 8);
+                    } else {
+                        inSpan = (nowMin >= prevAdj - 5 || nowMin <= nextAdj + 8);
+                    }
+                    spanBonus = inSpan ? 8 : -10;
+                } else if (nextStop) {
+                    const nextAdj = nextStop.timeMin + effectiveDelay;
+                    const diffToNext = getWrappedTimeDiffMin(nowMin, nextAdj);
+                    spanBonus = diffToNext <= 20 ? 4 : -6;
+                } else if (prevStop) {
+                    const prevAdj = prevStop.timeMin + effectiveDelay;
+                    const diffFromPrev = getWrappedTimeDiffMin(nowMin, prevAdj);
+                    spanBonus = diffFromPrev <= 20 ? 4 : -6;
+                }
 
                 let stationMatchBonus = 0;
                 if (nearestList.length > 0 && curStop.stationId === nearestList[0].id) {
@@ -1358,20 +1404,20 @@
                 if (isMoving && trainCourseBearing !== null) {
                     const angleDiff = getAngleDiffDeg(currentHeading, trainCourseBearing);
                     if (angleDiff <= 45) {
-                        dirBonus = 6;
+                        dirBonus = 8;
                     } else if (angleDiff <= 75) {
                         dirBonus = 2;
-                    } else if (angleDiff <= 110) {
-                        dirBonus = -4;
+                    } else if (angleDiff <= 95) {
+                        dirBonus = -8;
                     } else {
                         // 移動方向與車次行進方向明顯相反（例如南下卻抓到北上車次），重扣分
-                        dirBonus = -16;
+                        dirBonus = -22;
                     }
                 }
 
-                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高
-                const proximityBonus = Math.max(0, (6000 - bestStopDist) / 1000);
-                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 - minTimeDiff * 2;
+                // 距離最近車站越近加分越多，時間誤差越接近 0 分數越高，並結合前後站時間區間與行進方向
+                const proximityBonus = Math.max(0, (15000 - bestStopDist) / 1000);
+                const score = stationMatchBonus * 12 + proximityBonus * 2.5 + dirBonus * 6 + spanBonus * 5 - minTimeDiff * 2.5;
                 const fmtStopTime = (st) => `${st.stationName}(${minToHhmm(st.timeMin + effectiveDelay)}${st.interpolated ? "約" : ""})`;
                 const prevText = prevStop ? fmtStopTime(prevStop) : "起點";
                 const curText = fmtStopTime(curStop);
@@ -1427,8 +1473,9 @@
                 updateMapTrainTag("無吻合班次", false);
                 trainNoDisplay.textContent = "目前時段無吻合班次";
                 trainStatusBadge.style.display = "none";
-                const stName = topStation ? `${topStation.name} 附近` : "目前位置";
-                trainSubDisplay.textContent = `${stName}目前時間（${clockDisplay.textContent}）未比對到相近班次；若有誤點可調整上方「手動誤點」或按「更新誤點」。`;
+                const stName = topStation ? `${topStation.name} 附近（已載入 ${traTimetables.length} 班）` : "目前位置";
+                const liveCount = Object.keys(traLiveDelays).length;
+                trainSubDisplay.textContent = `${stName}｜時間 ${clockDisplay.textContent}｜即時動態 ${liveCount} 班｜30分內無符合班次，可調「手動誤點」或按「更新誤點」。`;
             }
         }
 
