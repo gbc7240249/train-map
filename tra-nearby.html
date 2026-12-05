@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>台鐵附近車次偵測 · 軌島風格</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --card: #1a2332;
+      --accent: #3b82f6;
+      --green: #22c55e;
+      --orange: #f59e0b;
+      --red: #ef4444;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --border: #2d3a4f;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    header {
+      background: linear-gradient(135deg, #1e3a5f, #0f172a);
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    header h1 span { color: var(--accent); }
+    .subtitle { font-size: 0.8rem; color: var(--muted); margin-top: 0.25rem; }
+    .container { max-width: 640px; margin: 0 auto; padding: 1rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+    }
+    .card-title {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 0.7rem 1.2rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .btn:active { opacity: 0.85; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-block { width: 100%; }
+    input, select {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.9rem;
+      color: var(--text);
+      font-size: 0.95rem;
+      margin-bottom: 0.75rem;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); }
+    .status {
+      font-size: 0.85rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+    }
+    .status.info { background: #1e3a5f; color: #93c5fd; }
+    .status.ok { background: #14532d; color: #86efac; }
+    .status.warn { background: #78350f; color: #fcd34d; }
+    .status.err { background: #7f1d1d; color: #fca5a5; }
+    .train-item {
+      display: flex;
+      gap: 0.75rem;
+      padding: 0.75rem 0;
+      border-bottom: 1px solid var(--border);
+      align-items: flex-start;
+    }
+    .train-item:last-child { border-bottom: none; }
+    .train-no {
+      font-weight: 700;
+      font-size: 1.1rem;
+      min-width: 3.5rem;
+      color: var(--accent);
+    }
+    .train-info { flex: 1; }
+    .train-dest { font-weight: 600; }
+    .train-meta { font-size: 0.8rem; color: var(--muted); margin-top: 0.15rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 4px;
+      font-weight: 600;
+      margin-left: 0.35rem;
+    }
+    .badge.delay { background: #7f1d1d; color: #fca5a5; }
+    .badge.ontime { background: #14532d; color: #86efac; }
+    .badge.guess { background: #1e3a5f; color: #93c5fd; }
+    .me-card {
+      background: linear-gradient(135deg, #1e3a5f, #172554);
+      border-color: var(--accent);
+    }
+    .coords { font-size: 0.75rem; color: var(--muted); font-family: monospace; }
+    .hidden { display: none !important; }
+    .loading {
+      text-align: center;
+      padding: 2rem;
+      color: var(--muted);
+    }
+    .spinner {
+      width: 28px; height: 28px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 0.75rem;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    footer {
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--muted);
+      padding: 1.5rem 1rem 2rem;
+    }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🚄 <span>台鐵附近車次</span> 偵測</h1>
+    <div class="subtitle">TDX 即時資料 · 類似軌島的定位找車功能</div>
+  </header>
+
+  <div class="container">
+    <div class="card" id="settingsCard">
+      <div class="card-title">⚙️ TDX API 設定</div>
+      <p style="font-size:0.85rem;color:var(--muted);margin-bottom:0.75rem">
+        金鑰已預填。若要換金鑰可修改後再按儲存。資料只存在你的瀏覽器。
+      </p>
+      <input type="text" id="clientId" placeholder="Client ID" autocomplete="off" />
+      <input type="password" id="clientSecret" placeholder="Client Secret" autocomplete="off" />
+      <button class="btn btn-block" id="saveKeyBtn">儲存金鑰並開始</button>
+    </div>
+
+    <div id="statusBox" class="status info hidden"></div>
+
+    <div class="card" id="actionCard">
+      <div class="card-title">📍 我的位置</div>
+      <div id="locInfo" class="coords">尚未定位</div>
+      <div style="margin-top:0.75rem;display:flex;gap:0.5rem;flex-wrap:wrap">
+        <button class="btn" id="locateBtn">重新定位 + 更新車次</button>
+        <button class="btn btn-secondary" id="manualStationBtn">手動選站</button>
+      </div>
+    </div>
+
+    <div class="card me-card hidden" id="guessCard">
+      <div class="card-title">🎯 可能正在搭的車次</div>
+      <div id="guessContent"></div>
+    </div>
+
+    <div class="card hidden" id="nearStationCard">
+      <div class="card-title">🚉 最近車站</div>
+      <div id="nearStationContent"></div>
+    </div>
+
+    <div class="card hidden" id="liveBoardCard">
+      <div class="card-title">📋 該站即時到離站</div>
+      <div id="liveBoardContent"></div>
+    </div>
+
+    <div class="card hidden" id="nearbyTrainsCard">
+      <div class="card-title">🚂 附近運行中列車（依距離）</div>
+      <div id="nearbyTrainsContent"></div>
+    </div>
+
+    <div class="card hidden" id="manualCard">
+      <div class="card-title">手動選擇車站</div>
+      <input type="text" id="stationSearch" placeholder="輸入站名關鍵字…" />
+      <div id="stationList" style="max-height:240px;overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <footer>
+    資料來源：交通部 TDX 運輸資料流通服務<br>
+    本頁為個人工具，非官方 · 位置推算有誤差，請以現場為準<br>
+    靈感來自 <a href="https://railisland.tw" target="_blank">軌島 RailIsland</a>
+  </footer>
+
+  <script>
+    // ===================== 預設金鑰（你提供的）=====================
+    const DEFAULT_CLIENT_ID = 'gbc7240249-a369570b-6bf7-4991';
+    const DEFAULT_CLIENT_SECRET = '43cd6444-8494-4e7b-8f35-6b32c0aafeea';
+
+    const STORAGE_KEY = 'tdx_keys_v1';
+    let token = null;
+    let tokenExpire = 0;
+    let stations = [];
+    let userLat = null, userLon = null;
+    let currentStation = null;
+    let lastFetchAt = 0;
+
+    const $ = id => document.getElementById(id);
+    const statusBox = $('statusBox');
+    const settingsCard = $('settingsCard');
+
+    function showStatus(msg, type = 'info') {
+      statusBox.className = `status ${type}`;
+      statusBox.textContent = msg;
+      statusBox.classList.remove('hidden');
+    }
+
+    function loadKeys() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return { id: DEFAULT_CLIENT_ID, secret: DEFAULT_CLIENT_SECRET };
+    }
+
+    function saveKeys(id, secret) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ id, secret }));
+    }
+
+    function zhName(obj) {
+      if (!obj) return '';
+      if (typeof obj === 'string') return obj;
+      return obj.Zh_tw || obj.En || '';
+    }
+
+    // ===================== TDX Auth =====================
+    async function getToken() {
+      const keys = loadKeys();
+      if (!keys?.id || !keys?.secret) throw new Error('尚未設定 API 金鑰');
+
+      if (token && Date.now() < tokenExpire - 60000) return token;
+
+      const body = new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: keys.id,
+        client_secret: keys.secret
+      });
+
+      const res = await fetch('https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body
+      });
+
+      if (!res.ok) {
+        const t = await res.text();
+        throw new Error('取得 Token 失敗：' + t.slice(0, 180));
+      }
+      const data = await res.json();
+      token = data.access_token;
+      tokenExpire = Date.now() + (data.expires_in * 1000);
+      return token;
+    }
+
+    async function tdxFetch(path) {
+      // 簡單防連點：至少間隔 1.2 秒
+      const now = Date.now();
+      if (now - lastFetchAt < 1200) {
+        await new Promise(r => setTimeout(r, 1200 - (now - lastFetchAt)));
+      }
+      lastFetchAt = Date.now();
+
+      const t = await getToken();
+      const url = path.startsWith('http') ? path : `https://tdx.transportdata.tw/api/basic${path}`;
+      const res = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${t}` }
+      });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch {
+        throw new Error(`API 回傳非 JSON (${res.status})`);
+      }
+      if (!res.ok || data.message) {
+        throw new Error(data.message || `API ${res.status}: ${text.slice(0, 160)}`);
+      }
+      return data;
+    }
+
+    // ===================== 車站 =====================
+    async function loadStations() {
+      if (stations.length) return stations;
+      showStatus('正在載入台鐵車站資料…', 'info');
+      const data = await tdxFetch('/v3/Rail/TRA/Station?$format=JSON');
+      const list = Array.isArray(data) ? data : (data.Stations || []);
+      stations = list.map(s => ({
+        id: s.StationID,
+        name: zhName(s.StationName),
+        lat: s.StationPosition?.PositionLat,
+        lon: s.StationPosition?.PositionLon
+      })).filter(s => s.lat && s.lon && s.name);
+      return stations;
+    }
+
+    function haversine(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    function findNearestStations(lat, lon, n = 6) {
+      return stations
+        .map(s => ({ ...s, dist: haversine(lat, lon, s.lat, s.lon) }))
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, n);
+    }
+
+    function getLocation() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error('此瀏覽器不支援定位'));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy }),
+          err => reject(err),
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 }
+        );
+      });
+    }
+
+    // ===================== 即時資料 =====================
+    async function getLiveBoard(stationId) {
+      try {
+        const data = await tdxFetch(`/v3/Rail/TRA/LiveBoard/${stationId}?$format=JSON`);
+        return Array.isArray(data) ? data : (data.LiveBoards || []);
+      } catch (e) {
+        console.warn('LiveBoard', e);
+        return [];
+      }
+    }
+
+    async function getTrainLiveBoard() {
+      try {
+        const data = await tdxFetch('/v3/Rail/TRA/TrainLiveBoard?$format=JSON');
+        return Array.isArray(data) ? data : (data.TrainLiveBoards || []);
+      } catch (e) {
+        console.warn('TrainLiveBoard', e);
+        return [];
+      }
+    }
+
+    // ===================== 渲染 =====================
+    function formatDelay(min) {
+      if (min == null || min === 0) return '<span class="badge ontime">準點</span>';
+      if (min > 0) return `<span class="badge delay">誤點 ${min} 分</span>`;
+      return `<span class="badge ontime">早點 ${Math.abs(min)} 分</span>`;
+    }
+
+    function renderGuess(possibleTrains) {
+      const card = $('guessCard');
+      const content = $('guessContent');
+      if (!possibleTrains.length) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      content.innerHTML = possibleTrains.map(t => `
+        <div class="train-item">
+          <div class="train-no">${t.TrainNo}</div>
+          <div class="train-info">
+            <div class="train-dest">${t.TrainTypeName || ''} → ${t.EndingStationName || ''}</div>
+            <div class="train-meta">
+              目前約在 ${t.StationName || '—'}
+              ${formatDelay(t.DelayTime)}
+              <span class="badge guess">推測</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderNearStation(list) {
+      const card = $('nearStationCard');
+      const content = $('nearStationContent');
+      card.classList.remove('hidden');
+      content.innerHTML = list.map((s, i) => `
+        <div class="train-item" style="cursor:pointer" data-sid="${s.id}">
+          <div class="train-no" style="color:${i===0?'var(--green)':'var(--muted)'}">${i===0?'最近':(i+1)}</div>
+          <div class="train-info">
+            <div class="train-dest">${s.name}</div>
+            <div class="train-meta">距離約 ${(s.dist/1000).toFixed(2)} km · ID ${s.id}</div>
+          </div>
+        </div>
+      `).join('');
+
+      content.querySelectorAll('[data-sid]').forEach(el => {
+        el.addEventListener('click', () => {
+          const st = stations.find(x => x.id === el.dataset.sid);
+          if (st) selectStation(st);
+        });
+      });
+    }
+
+    function renderLiveBoard(boards) {
+      const card = $('liveBoardCard');
+      const content = $('liveBoardContent');
+      if (!boards.length) {
+        content.innerHTML = '<div class="loading">此站目前無即時看板資料（或 API 限流）</div>';
+        card.classList.remove('hidden');
+        return;
+      }
+      boards.sort((a, b) => String(a.ScheduleTime || '').localeCompare(String(b.ScheduleTime || '')));
+      content.innerHTML = boards.slice(0, 24).map(b => {
+        const dir = b.Direction === 0 ? '北上' : (b.Direction === 1 ? '南下' : '');
+        const typeName = zhName(b.TrainTypeName) || b.TrainTypeName || '';
+        const endName = zhName(b.EndingStationName) || zhName(b.DestinationStationName) || '';
+        return `
+          <div class="train-item">
+            <div class="train-no">${b.TrainNo}</div>
+            <div class="train-info">
+              <div class="train-dest">${typeName} ${dir} → ${endName}</div>
+              <div class="train-meta">
+                表定 ${b.ScheduleTime || '—'}
+                ${b.EstimatedTime ? '· 預估 ' + b.EstimatedTime : ''}
+                ${formatDelay(b.DelayTime)}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      card.classList.remove('hidden');
+    }
+
+    function renderNearbyTrains(trains, lat, lon) {
+      const card = $('nearbyTrainsCard');
+      const content = $('nearbyTrainsContent');
+      if (!trains.length) {
+        content.innerHTML = '<div class="loading">目前無列車即時位置資料（或 API 限流）</div>';
+        card.classList.remove('hidden');
+        return;
+      }
+
+      const withDist = trains.map(t => {
+        const st = stations.find(s => s.id === t.StationID);
+        const dist = st ? haversine(lat, lon, st.lat, st.lon) : 999999;
+        return {
+          ...t,
+          dist,
+          stationName: st?.name || zhName(t.StationName),
+          typeName: zhName(t.TrainTypeName),
+          endName: zhName(t.EndingStationName)
+        };
+      }).filter(t => t.dist < 35000)
+        .sort((a, b) => a.dist - b.dist)
+        .slice(0, 18);
+
+      if (!withDist.length) {
+        content.innerHTML = '<div class="loading">35 公里內沒有找到運行中列車資料</div>';
+      } else {
+        content.innerHTML = withDist.map(t => `
+          <div class="train-item">
+            <div class="train-no">${t.TrainNo}</div>
+            <div class="train-info">
+              <div class="train-dest">${t.typeName || ''} → ${t.endName || ''}</div>
+              <div class="train-meta">
+                約在 ${t.stationName || '—'} · ${(t.dist/1000).toFixed(1)} km
+                ${formatDelay(t.DelayTime)}
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+      card.classList.remove('hidden');
+    }
+
+    // ===================== 主流程 =====================
+    async function selectStation(st) {
+      currentStation = st;
+      showStatus(`正在取得「${st.name}」即時資料…`, 'info');
+      try {
+        const boards = await getLiveBoard(st.id);
+        renderLiveBoard(boards);
+
+        const possible = boards.slice(0, 5).map(b => ({
+          TrainNo: b.TrainNo,
+          TrainTypeName: zhName(b.TrainTypeName),
+          EndingStationName: zhName(b.EndingStationName) || zhName(b.DestinationStationName),
+          StationName: st.name,
+          DelayTime: b.DelayTime
+        })).filter(t => t.TrainNo);
+
+        renderGuess(possible);
+        showStatus(`已更新「${st.name}」資料`, 'ok');
+      } catch (e) {
+        showStatus('取得看板失敗：' + e.message, 'err');
+      }
+    }
+
+    async function fullUpdate() {
+      try {
+        showStatus('正在定位…', 'info');
+        const loc = await getLocation();
+        userLat = loc.lat;
+        userLon = loc.lon;
+        $('locInfo').innerHTML = `緯度 ${loc.lat.toFixed(5)} · 經度 ${loc.lon.toFixed(5)} · 精度約 ${Math.round(loc.acc)} m`;
+
+        await loadStations();
+        const nearest = findNearestStations(userLat, userLon, 6);
+        renderNearStation(nearest);
+
+        if (nearest[0]) await selectStation(nearest[0]);
+
+        showStatus('正在取得附近列車動態…', 'info');
+        const allTrains = await getTrainLiveBoard();
+        renderNearbyTrains(allTrains, userLat, userLon);
+
+        showStatus('更新完成', 'ok');
+      } catch (e) {
+        console.error(e);
+        if (e.code === 1) {
+          showStatus('定位被拒絕，請允許位置權限，或改用手選車站', 'warn');
+        } else if (String(e.message || '').includes('rate limit')) {
+          showStatus('TDX API 請求太頻繁，請等 30～60 秒後再按更新', 'warn');
+        } else {
+          showStatus('錯誤：' + (e.message || e), 'err');
+        }
+      }
+    }
+
+    // ===================== 事件 =====================
+    $('saveKeyBtn').addEventListener('click', () => {
+      const id = $('clientId').value.trim();
+      const secret = $('clientSecret').value.trim();
+      if (!id || !secret) {
+        showStatus('請填寫完整 Client ID 與 Secret', 'warn');
+        return;
+      }
+      saveKeys(id, secret);
+      token = null;
+      settingsCard.classList.add('hidden');
+      showStatus('金鑰已儲存，開始定位…', 'ok');
+      fullUpdate();
+    });
+
+    $('locateBtn').addEventListener('click', () => fullUpdate());
+
+    $('manualStationBtn').addEventListener('click', async () => {
+      try {
+        await loadStations();
+        $('manualCard').classList.remove('hidden');
+        $('stationSearch').focus();
+      } catch (e) {
+        showStatus('載入車站失敗：' + e.message, 'err');
+      }
+    });
+
+    $('stationSearch').addEventListener('input', e => {
+      const q = e.target.value.trim().toLowerCase();
+      const list = $('stationList');
+      if (!q) { list.innerHTML = ''; return; }
+      const matched = stations.filter(s => s.name.toLowerCase().includes(q)).slice(0, 25);
+      list.innerHTML = matched.map(s => `
+        <div class="train-item" style="cursor:pointer" data-sid="${s.id}">
+          <div class="train-info">
+            <div class="train-dest">${s.name}</div>
+            <div class="train-meta">ID ${s.id}</div>
+          </div>
+        </div>
+      `).join('');
+      list.querySelectorAll('[data-sid]').forEach(el => {
+        el.addEventListener('click', () => {
+          const st = stations.find(x => x.id === el.dataset.sid);
+          if (st) {
+            $('manualCard').classList.add('hidden');
+            selectStation(st);
+          }
+        });
+      });
+    });
+
+    // 初始化：預填金鑰並自動開始
+    (function init() {
+      const keys = loadKeys();
+      $('clientId').value = keys.id || DEFAULT_CLIENT_ID;
+      $('clientSecret').value = keys.secret || DEFAULT_CLIENT_SECRET;
+      // 已有金鑰就直接隱藏設定、自動更新
+      if (keys.id && keys.secret) {
+        settingsCard.classList.add('hidden');
+        setTimeout(fullUpdate, 400);
+      } else {
+        showStatus('請先填入 TDX API 金鑰', 'warn');
+      }
+    })();
+  </script>
+</body>
+</html>
