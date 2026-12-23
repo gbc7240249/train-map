@@ -672,7 +672,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223l</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223m</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -783,8 +783,6 @@
             <button type="button" id="flatHeadingBtn" class="map-float-btn">朝向：朝北</button>
             <button type="button" id="headDirBtn" class="map-float-btn" style="display:none;">車頭在上</button>
             <button type="button" id="trainToggleBtn" class="map-float-btn on">列車：開</button>
-            <button type="button" id="zoomInBtn" class="map-float-btn">＋ 放大</button>
-            <button type="button" id="zoomOutBtn" class="map-float-btn">－ 縮小</button>
         </div>
         <button type="button" id="locateFabBtn" class="locate-fab" aria-label="現在位置" title="現在位置">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round">
@@ -1128,12 +1126,6 @@
             localStorage.setItem('train_display', showTrain ? 'on' : 'off');
             updateTrainToggleUI();
         });
-        document.getElementById('zoomInBtn').addEventListener('click', () => {
-            if (map) map.easeTo({ zoom: Math.min(19, map.getZoom() + 1), duration: 300 });
-        });
-        document.getElementById('zoomOutBtn').addEventListener('click', () => {
-            if (map) map.easeTo({ zoom: Math.max(3, map.getZoom() - 1), duration: 300 });
-        });
         // 右下角定位圖示：與「現在位置」同功能
         document.getElementById('locateFabBtn').addEventListener('click', () => locateBtn.click());
 
@@ -1246,11 +1238,24 @@
                 viewSettling = false;
                 syncCameraFromMap();
             }
+            applyZoomLock();
         });
 
         function updateFollowButtonUI() {
             followBtn.textContent = isAutoFollow ? '視角鎖定：開' : '視角鎖定：關';
             followBtn.classList.toggle('locked', isAutoFollow);
+        }
+        // 視角鎖定時只准轉動視角：把縮放範圍鎖死在目前 zoom，解除鎖定才恢復
+        function applyZoomLock() {
+            if (!map) return;
+            if (isAutoFollow) {
+                const z = map.getZoom();
+                map.setMinZoom(z);
+                map.setMaxZoom(z);
+            } else {
+                map.setMinZoom(3);
+                map.setMaxZoom(19);
+            }
         }
 
         // 第一筆定位等待提示：顯示已等待秒數，太久給明確原因與下一步，不無限卡住
@@ -1300,7 +1305,10 @@
             if (watchId !== null && gpsHasFirstFix) {
                 if (map && currentLat !== null) {
                     manualBearingOverride = false;
+                    map.setMinZoom(3);
+                    map.setMaxZoom(19);
                     followAnimUntil = Date.now() + 700;
+                    setTimeout(applyZoomLock, 750);
                     currentPitch = is25D ? 70 : 0;
                     currentBearing = is25D ? desiredMapBearing() : flatDesiredBearing();
                     map.easeTo({
@@ -1632,6 +1640,7 @@
                 if (map.touchZoomRotate) map.touchZoomRotate.enable();
                 if (map.dragRotate) map.dragRotate.enable();
                 if (map.touchPitch) map.touchPitch.disable();
+                applyZoomLock(); // 預設視角鎖定開：只能轉向，不能縮放
 
                 // 手勢追蹤：手勢進行中 renderLoop 不碰相機，拖曳才不會被 jumpTo 搶回去。
                 // 平移拖曳解除跟隨；雙指旋轉/縮放/傾斜不解除（鎖定時可自由旋轉視角）。
@@ -1669,6 +1678,7 @@
                                 !activeGestures.has('zoom') && activePointers.size < 2) {
                                 isAutoFollow = false;
                                 updateFollowButtonUI();
+                                applyZoomLock();
                             }
                         }, 200);
                     }
