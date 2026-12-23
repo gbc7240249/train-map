@@ -672,7 +672,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223n</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223o</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -869,6 +869,9 @@
         let targetLng = null;
 
         let recentMovePoints = [];
+        let trackSegments = [];       // TDX Shape 軌道線型（貼軌道用）
+        let snappedTarget = null;     // GPS 吸附到軌道後的顯示目標 {lat,lng,bearing,dist}
+        let trackHeading = null;      // 軌道切線方向（依行進方向取向）
         let currentHeading = 0;
         let targetHeading = 0;
         let isMoving = false;
@@ -1219,6 +1222,7 @@
 
             if (watchId !== null && Date.now() - lastLiveBoardFetch > 45000 && !isTdxSyncing) {
                 await syncTdxLiveBoard(false);
+                loadTrackShapes();
             }
 
             if (targetLat !== null && targetLng !== null) {
@@ -1309,7 +1313,7 @@
                     map.setMaxZoom(19);
                     followAnimUntil = Date.now() + 700;
                     setTimeout(applyZoomLock, 750);
-                    currentPitch = is25D ? 70 : 0;
+                    currentPitch = is25D ? 58 : 0;
                     currentBearing = is25D ? desiredMapBearing() : flatDesiredBearing();
                     map.easeTo({
                         center: [currentLng, currentLat],
@@ -1429,6 +1433,87 @@
             const h = String(Math.floor(wrapped / 60)).padStart(2, "0");
             const m = String(wrapped % 60).padStart(2, "0");
             return `${h}:${m}`;
+        }
+
+        // 載入 TDX 台鐵路線線型（Shape），供列車貼著軌道跑；快取在本機
+        async function loadTrackShapes() {
+            if (trackSegments.length) return;
+            try {
+                const cached = localStorage.getItem('tra_shape_v1');
+                if (cached) {
+                    trackSegments = JSON.parse(cached);
+                    if (trackSegments.length) return;
+                }
+            } catch (e) { /* 快取損壞就重抓 */ }
+            try {
+                const raw = await fetchTdxJson('Shape');
+                const list = Array.isArray(raw) ? raw : (raw.Shapes || raw.LineShapes || []);
+                const segs = [];
+                list.forEach(item => {
+                    const geom = item.Geometry || item.geometry || '';
+                    if (typeof geom === 'string' && geom) {
+                        // WKT: MULTILINESTRING ((lng lat, ...), (...))
+                        geom.split(/\),\s*\(/).forEach(part => {
+                            const pts = [];
+                            const re = /(-?\d+\.\d+)\s+(-?\d+\.\d+)/g;
+                            let m;
+                            while ((m = re.exec(part)) !== null) pts.push([parseFloat(m[2]), parseFloat(m[1])]);
+                            if (pts.length > 1) segs.push(pts);
+                        });
+                    } else if (geom && Array.isArray(geom.coordinates)) {
+                        const lines = geom.type === 'MultiLineString' ? geom.coordinates : [geom.coordinates];
+                        lines.forEach(line => {
+                            const pts = line.map(c => [c[1], c[0]]);
+                            if (pts.length > 1) segs.push(pts);
+                        });
+                    }
+                });
+                if (segs.length) {
+                    trackSegments = segs;
+                    try {
+                        const rounded = segs.map(seg => seg.map(pt => [Math.round(pt[0] * 1e5) / 1e5, Math.round(pt[1] * 1e5) / 1e5]));
+                        localStorage.setItem('tra_shape_v1', JSON.stringify(rounded));
+                    } catch (e) { /* 太大存不下就只放記憶體 */ }
+                }
+            } catch (e) { /* 線型抓不到就維持 GPS 位置顯示 */ }
+        }
+
+        // 把 GPS 位置吸附到最近的軌道線段（120m 內），回傳吸附點與軌道切線方向
+        function snapToTrack(lat, lng) {
+            if (!trackSegments.length) return null;
+            const kx = 111320 * Math.cos(lat * Math.PI / 180);
+            const ky = 110540;
+            let best = null;
+            for (const seg of trackSegments) {
+                for (let i = 0; i < seg.length - 1; i++) {
+                    const a = seg[i], b = seg[i + 1];
+                    if (Math.abs(a[0] - lat) > 0.01 && Math.abs(b[0] - lat) > 0.01) continue;
+                    if (Math.abs(a[1] - lng) > 0.01 && Math.abs(b[1] - lng) > 0.01) continue;
+                    const ax = (a[1] - lng) * kx, ay = (a[0] - lat) * ky;
+                    const bx = (b[1] - lng) * kx, by = (b[0] - lat) * ky;
+                    const dx = bx - ax, dy = by - ay;
+                    const len2 = dx * dx + dy * dy;
+                    if (!len2) continue;
+                    let t = -(ax * dx + ay * dy) / len2;
+                    t = Math.max(0, Math.min(1, t));
+                    const px = ax + dx * t, py = ay + dy * t;
+                    const dist = Math.hypot(px, py);
+                    if (!best || dist < best.dist) {
+                        best = {
+                            lat: lat + py / ky,
+                            lng: lng + px / kx,
+                            bearing: MapView.normalizeDeg(Math.atan2(dx, dy) * 180 / Math.PI),
+                            dist
+                        };
+                    }
+                }
+            }
+            if (!best || best.dist > 120) return null;
+            // 切線方向依目前行進方向取向，避免箭頭反過來
+            if (headingKnown && Math.abs(MapView.shortestDelta(currentHeading, best.bearing)) > 90) {
+                best.bearing = MapView.normalizeDeg(best.bearing + 180);
+            }
+            return best;
         }
 
         async function syncTdxAll(showAlertOnError = false) {
@@ -1782,11 +1867,15 @@
                 lastAccuracyM = accuracy;
                 updateAccuracyGeoJSON();
 
+                snappedTarget = snapToTrack(lat, lng);
+                trackHeading = snappedTarget ? snappedTarget.bearing : null;
+                const pathLat = snappedTarget ? snappedTarget.lat : lat;
+                const pathLng = snappedTarget ? snappedTarget.lng : lng;
                 const lastPt = pathCoords[pathCoords.length - 1];
-                const stepDist = getDistanceMeters(lastPt[0], lastPt[1], lat, lng);
+                const stepDist = getDistanceMeters(lastPt[0], lastPt[1], pathLat, pathLng);
 
                 if (stepDist > 2) {
-                    pathCoords.push([lat, lng]);
+                    pathCoords.push([pathLat, pathLng]);
                     updatePathGeoJSON();
                 }
 
@@ -2800,7 +2889,7 @@
                     updateFollowButtonUI();
                     viewSettling = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = is25D ? 70 : 0;
+                    currentPitch = is25D ? 58 : 0;
                     currentBearing = is25D ? currentBearing : flatDesiredBearing();
                     map.easeTo({
                         center: [st.lng, st.lat],
@@ -2829,8 +2918,10 @@
 
         function renderLoop() {
             if (currentLat !== null && targetLat !== null && userMarker) {
-                const diffLat = targetLat - currentLat;
-                const diffLng = targetLng - currentLng;
+                const dispLat = snappedTarget ? snappedTarget.lat : targetLat;
+                const dispLng = snappedTarget ? snappedTarget.lng : targetLng;
+                const diffLat = dispLat - currentLat;
+                const diffLng = dispLng - currentLng;
                 if (Math.abs(diffLat) > 0.0000001 || Math.abs(diffLng) > 0.0000001) {
                     currentLat += diffLat * 0.15;
                     currentLng += diffLng * 0.15;
@@ -2861,7 +2952,7 @@
             // 鎖定時定位點在畫面正中心（padding 0）；手動旋轉後 bearing 保持使用者角度。
             if (map && Date.now() >= followAnimUntil && !isUserInteracting() && dragUnlockTimer === null) {
                 if (isAutoFollow || viewSettling) {
-                    const targetPitch = is25D ? 70 : 0;
+                    const targetPitch = is25D ? 58 : 0;
                     const targetBearing = manualBearingOverride
                         ? currentBearing
                         : (is25D ? desiredMapBearing() : flatDesiredBearing());
@@ -2883,7 +2974,9 @@
                         const opts = {
                             pitch: currentPitch,
                             bearing: currentBearing,
-                            padding: { top: 0, bottom: 0, left: 0, right: 0 }
+                            padding: is25D
+                                ? { top: 0, bottom: Math.round(window.innerHeight * 0.28), left: 0, right: 0 }
+                                : { top: 0, bottom: 0, left: 0, right: 0 }
                         };
                         if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
                         map.jumpTo(opts);
@@ -2897,7 +2990,8 @@
             }
 
             const mapBearingNow = (map && map.getBearing) ? map.getBearing() : currentBearing;
-            const screenAngle = MapView.normalizeDeg(currentHeading - mapBearingNow);
+            const displayHeading = (snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading;
+            const screenAngle = MapView.normalizeDeg(displayHeading - mapBearingNow);
             const rotator = document.getElementById('gmapRotator');
             if (rotator) {
                 rotator.classList.toggle('visible', headingKnown && !showTrain);
@@ -2909,7 +3003,9 @@
             if (trainEl && showTrain) {
                 const zoomNow = (map && map.getZoom) ? map.getZoom() : 15;
                 const trainScale = Math.max(0.1, Math.min(8, Math.pow(2, zoomNow - 15)));
-                trainEl.style.transform = `rotate(${screenAngle}deg) scale(${trainScale})`;
+                trainEl.style.transform = is25D
+                    ? `perspective(320px) rotateX(38deg) rotate(${screenAngle}deg) scale(${trainScale})`
+                    : `rotate(${screenAngle}deg) scale(${trainScale})`;
             }
 
             requestAnimationFrame(renderLoop);
