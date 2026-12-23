@@ -520,10 +520,10 @@
             position: absolute;
             left: 50%;
             top: 30px;
-            width: 45px;
-            height: 74px;
-            margin-left: -22.5px;
-            margin-top: -37px;
+            width: 23px;
+            height: 37px;
+            margin-left: -11.5px;
+            margin-top: -18.5px;
             pointer-events: none;
             z-index: 1;
             will-change: transform;
@@ -536,10 +536,10 @@
         }
         /* 俯視車頂繪製（車頭朝上），平面與 2.5D 共用 */
         .sim-train svg.train-flat {
-            width: 45px;
-            height: 74px;
-            margin-left: -22.5px;
-            margin-top: -37px;
+            width: 23px;
+            height: 37px;
+            margin-left: -11.5px;
+            margin-top: -18.5px;
         }
         /* 顯示列車時：定位點縮小置於車身中央，誤點標籤移到車身右側不被遮住 */
         .gmap-marker-wrap.train-on .gmap-dot {
@@ -551,7 +551,7 @@
             z-index: 4;
         }
         .gmap-marker-wrap.train-on .gmap-train-tag {
-            left: calc(50% + 24px);
+            left: calc(50% + 14px);
             top: 30px;
             transform: translateY(-50%);
         }
@@ -648,8 +648,9 @@
 <body>
 
     <div class="header">
-        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223d</span></h1>
+        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223e</span></h1>
         <div class="header-actions">
+            <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
             <div id="statusBadge" class="status-badge">
                 <span class="status-dot"></span>
@@ -876,6 +877,22 @@
         const trainToggleBtn = document.getElementById('trainToggleBtn');
         const flatHeadingBtn = document.getElementById('flatHeadingBtn');
 
+        // 上方控制面板收合/展開
+        const topCollapseBtn = document.getElementById('topCollapseBtn');
+        const controlPanelEl = document.getElementById('controlPanel');
+        if (topCollapseBtn && controlPanelEl) {
+            topCollapseBtn.addEventListener('click', () => {
+                const isCollapsed = controlPanelEl.classList.toggle('collapsed');
+                topCollapseBtn.textContent = isCollapsed ? '展開 ▼' : '收合 ▲';
+                if (map) {
+                    setTimeout(() => {
+                        map.resize();
+                        if (isAutoFollow || viewSettling) viewSettling = true;
+                    }, 60);
+                }
+            });
+        }
+
         // 下方定位資訊（行政區、座標、速度、誤差、最近車站）收合/展開
         const bottomLocBar = document.getElementById('bottomLocBar');
         const bottomLocHeader = document.getElementById('bottomLocHeader');
@@ -947,11 +964,12 @@
         })();
         /* MAP-VIEW-END */
 
-        // 地圖定位點旁標籤：只顯示誤點（+N分 / 準點 / -N分），null 則隱藏
-        function updateMapTrainTag(delayMin) {
+        // 地圖定位點旁標籤：車次 + 誤點（如「653次 準點」「653次 +5分」），delayMin 為 null 則隱藏
+        function updateMapTrainTag(delayMin, trainNo) {
             const tagEl = document.getElementById('gmapTrainTag');
             if (!tagEl) return;
-            const text = MapView.delayTagText(delayMin);
+            const delayText = MapView.delayTagText(delayMin);
+            const text = delayText === null ? null : (trainNo ? `${trainNo}次 ${delayText}` : delayText);
             if (text === null) {
                 tagEl.style.display = 'none';
                 tagEl.textContent = '';
@@ -2511,8 +2529,8 @@
             }
 
             if (display) {
-                // 地圖標籤只顯示誤點，且僅鎖定後顯示；偵測中隱藏
-                updateMapTrainTag(result.mode === 'locked' ? display.effectiveDelay : null);
+                // 地圖標籤顯示車次 + 誤點（鎖定與偵測中皆顯示目前推算車次）
+                updateMapTrainTag(display.effectiveDelay, display.trainNo);
                 trainNoDisplay.textContent = `${formatShortTrainLabel(display.trainType, display.trainNo)}（往${display.destName}）`;
                 trainStatusBadge.style.display = "inline-block";
                 if (display.effectiveDelay > 0) {
