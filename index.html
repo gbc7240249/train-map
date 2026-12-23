@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ap</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223aq</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3101,6 +3101,19 @@
                     AndroidBridge.setStatus(nextChecked
                         ? `下一通知站 ${nextChecked.st.stationName}，距離 ${(nextChecked.dist / 1000).toFixed(2)} 公里`
                         : '正在偵測距離最近的目標點…');
+                }
+            }
+            if (window.AndroidBridge && AndroidBridge.setTarget) {
+                if (nextChecked) {
+                    const coord = traStations.find(x => String(x.id) === String(nextChecked.st.stationId));
+                    const sig2 = nextChecked.st.stationName + '|' + arrivalDistM;
+                    if (coord && window.__lastTargetSig !== sig2) {
+                        window.__lastTargetSig = sig2;
+                        AndroidBridge.setTarget(nextChecked.st.stationName, coord.lat, coord.lng, arrivalDistM);
+                    }
+                } else if (window.__lastTargetSig) {
+                    window.__lastTargetSig = null;
+                    if (AndroidBridge.clearTarget) AndroidBridge.clearTarget();
                 }
             }
             const statusEl = document.getElementById('notifyStatus');
