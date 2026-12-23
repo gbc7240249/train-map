@@ -704,12 +704,14 @@
         .arrival-btn { padding:8px 16px; border-radius:999px; border:1.5px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:0.95rem; font-weight:600; cursor:pointer; transition:all .15s; }
         .arrival-btn.selected { background:#2563eb; border-color:#2563eb; color:#fff; box-shadow:0 2px 8px rgba(37,99,235,.35); }
         .arrival-btn:active { transform:scale(.96); }
+    
+        .arrival-select { padding:9px 14px; border-radius:12px; border:1.5px solid #cbd5e1; background:#f8fafc; font-size:0.98rem; font-weight:600; color:#1e293b; }
     </style>
 </head>
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224e</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224f</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -842,20 +844,14 @@
             <div id="arrivalSettingsBody" style="display:none;">
                 <div class="arrival-row">
                     <span class="arrival-label">接近距離</span>
-                    <button type="button" class="arrival-btn" data-arrival-dist="500">500m</button>
-                    <button type="button" class="arrival-btn" data-arrival-dist="1000">1km</button>
-                    <button type="button" class="arrival-btn" data-arrival-dist="3000">3km</button>
-                    <button type="button" class="arrival-btn" data-arrival-dist="5000">5km</button>
+                    <select id="arrivalDistSelect" class="arrival-select"><option value="500">500m</option><option value="1000">1km</option><option value="3000">3km</option><option value="5000">5km</option><option value="custom">自訂</option></select>
                     <input type="number" id="arrivalDistCustom" class="manual-train-input" style="flex:0 0 110px;" inputmode="numeric" min="50" step="50" placeholder="自訂（公尺）" />
                     <button type="button" class="arrival-btn" id="arrivalDistCustomBtn">套用</button>
                 </div>
                 <div class="arrival-row">
                     <span class="arrival-label">鈴聲</span>
                     <button type="button" class="arrival-btn" id="arrivalRingToggleBtn">鈴聲：開</button>
-                    <button type="button" class="arrival-btn" data-arrival-ring="beep">電子音</button>
-                    <button type="button" class="arrival-btn" data-arrival-ring="bell">鐘聲</button>
-                    <button type="button" class="arrival-btn" data-arrival-ring="chime">提示音</button>
-                    <button type="button" class="arrival-btn" data-arrival-ring="custom">自訂</button>
+                    <select id="arrivalRingSelect" class="arrival-select"><option value="beep">電子音</option><option value="bell">鐘聲</option><option value="chime">提示音</option><option value="custom">自訂</option></select>
                     <button type="button" class="arrival-btn" id="arrivalTestBtn">試聽</button>
                 </div>
                 <div class="arrival-row" id="arrivalCustomRow" style="display:none;">
@@ -1248,10 +1244,10 @@
         function updateArrivalUI() {
             arrivalToggleBtn.textContent = arrivalOn ? '到站警示：開' : '到站警示：關';
             arrivalSettingsBody.style.display = arrivalOn ? '' : 'none';
-            document.querySelectorAll('[data-arrival-dist]').forEach(el =>
-                el.classList.toggle('selected', parseInt(el.dataset.arrivalDist, 10) === arrivalDistM));
-            document.querySelectorAll('[data-arrival-ring]').forEach(el =>
-                el.classList.toggle('selected', el.dataset.arrivalRing === arrivalRing));
+            const ds = document.getElementById('arrivalDistSelect');
+            if (ds) ds.value = [500,1000,3000,5000].includes(arrivalDistM) ? String(arrivalDistM) : 'custom';
+            const rs = document.getElementById('arrivalRingSelect');
+            if (rs) rs.value = arrivalRing;
             arrivalCustomRow.style.display = arrivalRing === 'custom' ? '' : 'none';
             arrivalCustomName.textContent = localStorage.getItem('arrival_custom_name') || '';
             const customInput = document.getElementById('arrivalDistCustom');
@@ -1270,16 +1266,8 @@
             updateArrivalUI();
             if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
         });
-        document.querySelectorAll('[data-arrival-dist]').forEach(el => el.addEventListener('click', () => {
-            arrivalDistM = parseInt(el.dataset.arrivalDist, 10);
-            localStorage.setItem('arrival_dist_m', String(arrivalDistM));
-            updateArrivalUI();
-        }));
-        document.querySelectorAll('[data-arrival-ring]').forEach(el => el.addEventListener('click', () => {
-            arrivalRing = el.dataset.arrivalRing;
-            localStorage.setItem('arrival_ring', arrivalRing);
-            updateArrivalUI();
-        }));
+        document.getElementById('arrivalDistSelect').addEventListener('change', e => { if (e.target.value !== 'custom') { arrivalDistM = parseInt(e.target.value, 10); localStorage.setItem('arrival_dist_m', String(arrivalDistM)); } updateArrivalUI(); });
+        document.getElementById('arrivalRingSelect').addEventListener('change', e => { arrivalRing = e.target.value; localStorage.setItem('arrival_ring', arrivalRing); updateArrivalUI(); });
         document.getElementById('arrivalDistCustomBtn').addEventListener('click', () => {
             const v = parseInt(document.getElementById('arrivalDistCustom').value, 10);
             if (!v || v < 50) return;
