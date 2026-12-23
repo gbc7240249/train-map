@@ -697,12 +697,19 @@
     
         .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-inner { display: none !important; }
         .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner { display: block !important; }
+    
+        .arrival-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 0; border-top:1px solid #eef2f7; }
+        .arrival-row:first-child { border-top:none; }
+        .arrival-label { flex:0 0 72px; font-weight:700; color:#334155; font-size:0.92rem; }
+        .arrival-btn { padding:8px 16px; border-radius:999px; border:1.5px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:0.95rem; font-weight:600; cursor:pointer; transition:all .15s; }
+        .arrival-btn.selected { background:#2563eb; border-color:#2563eb; color:#fff; box-shadow:0 2px 8px rgba(37,99,235,.35); }
+        .arrival-btn:active { transform:scale(.96); }
     </style>
 </head>
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224d</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224e</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -844,6 +851,7 @@
                 </div>
                 <div class="arrival-row">
                     <span class="arrival-label">鈴聲</span>
+                    <button type="button" class="arrival-btn" id="arrivalRingToggleBtn">鈴聲：開</button>
                     <button type="button" class="arrival-btn" data-arrival-ring="beep">電子音</button>
                     <button type="button" class="arrival-btn" data-arrival-ring="bell">鐘聲</button>
                     <button type="button" class="arrival-btn" data-arrival-ring="chime">提示音</button>
@@ -929,6 +937,7 @@
         let arrivalOn = localStorage.getItem('arrival_on') === 'on';
         let arrivalDistM = parseInt(localStorage.getItem('arrival_dist_m') || '500', 10);
         let arrivalRing = localStorage.getItem('arrival_ring') || 'chime';
+        let arrivalRingOn = localStorage.getItem('arrival_ring_on') !== '0';
         let arrivalVibrate = localStorage.getItem('arrival_vibrate') !== 'off';
         let arrivalChecked = new Set(JSON.parse(localStorage.getItem('arrival_checked') || '[]'));
         let arrivalNotified = new Set();
@@ -1298,7 +1307,8 @@
             reader.readAsDataURL(f);
         });
         let arrivalAudioCtx = null;
-        function playArrivalRing() {
+        function playArrivalRing(force) {
+            if (!arrivalRingOn && !force) return;
             if (arrivalRing === 'custom') {
                 const data = localStorage.getItem('arrival_custom_audio');
                 if (data) { const a = new Audio(data); a.play().catch(() => {}); return; }
@@ -1323,7 +1333,11 @@
                 });
             } catch (e) {}
         }
-        document.getElementById('arrivalTestBtn').addEventListener('click', playArrivalRing);
+        document.getElementById('arrivalTestBtn').addEventListener('click', () => playArrivalRing(true));
+        const arrivalRingToggleBtn = document.getElementById('arrivalRingToggleBtn');
+        function updateRingToggleUI() { arrivalRingToggleBtn.textContent = arrivalRingOn ? '鈴聲：開' : '鈴聲：關'; arrivalRingToggleBtn.classList.toggle('selected', arrivalRingOn); }
+        arrivalRingToggleBtn.addEventListener('click', () => { arrivalRingOn = !arrivalRingOn; localStorage.setItem('arrival_ring_on', arrivalRingOn ? '1' : '0'); updateRingToggleUI(); });
+        updateRingToggleUI();
         document.getElementById('arrivalConfirmBtn').addEventListener('click', () => {
             if (window.__stopArrivalAlert) window.__stopArrivalAlert();
         });
