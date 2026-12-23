@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ae</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223af</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2918,6 +2918,13 @@
         const manualTrainInput = document.getElementById('manualTrainInput');
         const manualLockBtn = document.getElementById('manualLockBtn');
         const manualLockMsg = document.getElementById('manualLockMsg');
+        function updateManualLockBtnUI() {
+            if (!manualLockBtn) return;
+            const st = trainEngine.getState();
+            const val = (manualTrainInput.value || '').trim().replace(/^0+/, '');
+            const lockedVal = st.lockedTrainNo ? String(st.lockedTrainNo).replace(/^0+/, '') : '';
+            manualLockBtn.textContent = (st.mode === 'locked' && val && val === lockedVal) ? '解除' : '鎖定';
+        }
         function doManualLockInput() {
             const noRaw = (manualTrainInput.value || '').trim();
             if (!noRaw) { manualLockMsg.textContent = '請輸入車次'; return; }
@@ -2927,13 +2934,12 @@
             if (found && curState.mode === 'locked' && String(curState.lockedTrainNo) === String(found.trainNo)) {
                 trainEngine.manualReset(Date.now());
                 manualLockMsg.textContent = '已解除鎖定';
-                manualTrainInput.value = '';
                 manualTrainInput.blur();
                 chipSignature = '';
                 if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
             } else if (found && trainEngine.manualLock(String(found.trainNo), Date.now())) {
                 manualLockMsg.textContent = '';
-                manualTrainInput.value = '';
+                manualTrainInput.value = String(found.trainNo);
                 manualTrainInput.blur();
                 chipSignature = '';
                 if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
@@ -2942,21 +2948,17 @@
                 updateMapTrainTag(null);
             }
         }
-        if (manualLockBtn) manualLockBtn.addEventListener('click', doManualLockInput);
+        if (manualLockBtn) manualLockBtn.addEventListener('click', () => { doManualLockInput(); updateManualLockBtnUI(); });
+        if (manualTrainInput) manualTrainInput.addEventListener('input', updateManualLockBtnUI);
         if (manualTrainInput) manualTrainInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doManualLockInput(); });
         if (candidateChipsEl) {
             candidateChipsEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-lock-train]');
                 if (!btn) return;
-                const st = trainEngine.getState();
-                if (st.mode === 'locked' && String(st.lockedTrainNo) === String(btn.dataset.lockTrain)) {
-                    trainEngine.manualReset(Date.now());
-                    chipSignature = '';
-                    if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
-                } else if (trainEngine.manualLock(btn.dataset.lockTrain, Date.now())) {
-                    chipSignature = '';
-                    if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
-                }
+                // 點候選車次自動填入手動輸入框，再按「鎖定」鎖定
+                manualTrainInput.value = btn.dataset.lockTrain;
+                manualLockMsg.textContent = '';
+                updateManualLockBtnUI();
             });
         }
 
@@ -3122,6 +3124,7 @@
             persistLock(result);
             renderCandidateChips(result);
             renderArrivalNotify(result, lat, lng);
+            updateManualLockBtnUI();
 
             const display = result.displayCandidate;
             bestTrainNo = result.mode === 'locked'
@@ -3162,10 +3165,10 @@
                         const firstMin = info.stops[0].depMin != null ? info.stops[0].depMin : info.stops[0].arrMin;
                         const lastStop = info.stops[info.stops.length - 1];
                         const lastMin = lastStop.arrMin != null ? lastStop.arrMin : lastStop.depMin;
-                        if (nowMin < firstMin - 30 || nowMin > lastMin + 30) tagDelay = null;
+                        if (result.lockSource !== 'manual' && (nowMin < firstMin - 30 || nowMin > lastMin + 30)) tagDelay = null;
                     }
                 }
-                updateMapTrainTag(tagDelay, display.trainNo);
+                updateMapTrainTag(tagDelay, result.mode === 'locked' ? result.lockedTrainNo : display.trainNo);
                 trainNoDisplay.textContent = `${formatShortTrainLabel(display.trainType, display.trainNo)}（往${display.destName}）`;
                 trainStatusBadge.style.display = "inline-block";
                 if (display.effectiveDelay > 0) {
@@ -3189,7 +3192,7 @@
                     : null);
             } else if (result.mode === 'locked' && result.lockedTrainNo) {
                 const info = traTimetables.find(t => String(t.trainNo) === String(result.lockedTrainNo));
-                updateMapTrainTag(null);
+                updateMapTrainTag(result.lockSource === 'manual' && info ? 0 : null, result.lockedTrainNo);
                 if (info) {
                     trainNoDisplay.textContent = `${formatShortTrainLabel(info.trainType, info.trainNo)}（往${info.destName}）`;
                     trainStatusBadge.style.display = "none";
