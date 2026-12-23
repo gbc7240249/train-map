@@ -672,7 +672,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223m</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223n</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1790,28 +1790,30 @@
                     updatePathGeoJSON();
                 }
 
+                // 行進方向即時判斷：每筆 GPS 都記錄，錨點取約 6 秒前的位置算位移方向；
+                // 速度夠時優先用 GPS 回報的 course，靜止朝北、開始往南開就立刻修正箭頭與朝向
+                recentMovePoints.push({ lat, lng, time: now });
+                while (recentMovePoints.length > 2 && now - recentMovePoints[0].time > 6000) recentMovePoints.shift();
+                if (recentMovePoints.length > 12) recentMovePoints.shift();
                 const anchorPt = recentMovePoints[0];
                 const totalDisplacement = getDistanceMeters(anchorPt.lat, anchorPt.lng, lat, lng);
-                const hasValidSpeed = (speedMps !== null && !isNaN(speedMps) && speedMps > 0.6);
+                const hasValidSpeed = (speedMps !== null && !isNaN(speedMps) && speedMps > 0.8);
+                const hasGpsCourse = (gpsHeading !== null && !isNaN(gpsHeading) && speedMps !== null && !isNaN(speedMps) && speedMps > 1.2);
 
-                if (totalDisplacement >= 4 || (hasValidSpeed && stepDist >= 2)) {
-                    let computedBearing = null;
-                    if (totalDisplacement >= 4) {
-                        computedBearing = calculateBearing(anchorPt.lat, anchorPt.lng, lat, lng);
-                    } else if (gpsHeading !== null && !isNaN(gpsHeading)) {
-                        computedBearing = gpsHeading;
-                    }
+                let computedBearing = null;
+                if (hasGpsCourse) {
+                    computedBearing = gpsHeading;
+                } else if (totalDisplacement >= 3 && (hasValidSpeed || totalDisplacement >= 6)) {
+                    computedBearing = calculateBearing(anchorPt.lat, anchorPt.lng, lat, lng);
+                }
 
-                    if (computedBearing !== null) {
-                        if (!isMoving) currentHeading = computedBearing;
-                        targetHeading = computedBearing;
-                        headingKnown = true;
-                        isMoving = true;
-                        lastMoveTimestamp = now;
-                    }
-
-                    recentMovePoints.push({ lat, lng, time: now });
-                    if (recentMovePoints.length > 3) recentMovePoints.shift();
+                if (computedBearing !== null) {
+                    const bigTurn = Math.abs(MapView.shortestDelta(currentHeading, computedBearing)) > 90;
+                    if (!isMoving || (bigTurn && hasValidSpeed)) currentHeading = computedBearing;
+                    targetHeading = computedBearing;
+                    headingKnown = true;
+                    isMoving = true;
+                    lastMoveTimestamp = now;
                 }
             }
 
@@ -2846,7 +2848,7 @@
 
             if (isMoving) {
                 const delta = MapView.shortestDelta(currentHeading, targetHeading);
-                currentHeading = MapView.normalizeDeg(currentHeading + delta * 0.2);
+                currentHeading = MapView.normalizeDeg(currentHeading + delta * (Math.abs(delta) > 45 ? 0.45 : 0.2));
                 const rounded = Math.round(currentHeading) % 360;
                 headingDisplay.textContent = `朝向：${headingToCardinal(rounded)} ${rounded}°`;
                 headingDisplay.classList.add('moving');
