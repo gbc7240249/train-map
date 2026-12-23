@@ -711,7 +711,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224g</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224h</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -845,7 +845,7 @@
                 <div class="arrival-row">
                     <span class="arrival-label">接近距離</span>
                     <select id="arrivalDistSelect" class="arrival-select"><option value="500">500m</option><option value="1000">1km</option><option value="3000">3km</option><option value="5000">5km</option><option value="custom">自訂</option></select>
-                    <input type="number" id="arrivalDistCustom" class="manual-train-input" style="flex:0 0 110px;" inputmode="numeric" min="50" step="50" placeholder="自訂（公尺）" />
+                    <input type="number" id="arrivalDistCustom" class="manual-train-input" style="flex:1 1 70px;min-width:0;" inputmode="numeric" min="50" step="50" placeholder="自訂（公尺）" />
                     <button type="button" class="arrival-btn" id="arrivalDistCustomBtn">套用</button>
                 </div>
                 <div class="arrival-row">
@@ -1246,11 +1246,7 @@
             arrivalSettingsBody.style.display = arrivalOn ? '' : 'none';
             const ds = document.getElementById('arrivalDistSelect');
             if (ds && document.activeElement !== ds) ds.value = [500,1000,3000,5000].includes(arrivalDistM) ? String(arrivalDistM) : 'custom';
-            const showCustom = ds && ds.value === 'custom';
-            const ci = document.getElementById('arrivalDistCustom');
-            const cb = document.getElementById('arrivalDistCustomBtn');
-            if (ci) ci.style.display = showCustom ? '' : 'none';
-            if (cb) cb.style.display = showCustom ? '' : 'none';
+
             const rs = document.getElementById('arrivalRingSelect');
             if (rs) rs.value = arrivalRing;
             arrivalCustomRow.style.display = arrivalRing === 'custom' ? '' : 'none';
