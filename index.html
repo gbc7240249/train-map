@@ -632,7 +632,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 台鐵即時車次辨識</h1>
+        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223c</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="apiToggleBtn" class="btn-api-toggle">TDX 金鑰</button>
@@ -1527,7 +1527,7 @@
                     activeGestures.add('drag');
                     viewSettling = false;
                     followAnimUntil = 0;
-                    if (map.stop) map.stop();
+                    // 注意：不可呼叫 map.stop()，它會中止 MapLibre 手勢處理，拖移/縮放/旋轉全失效
                     if (isAutoFollow && activePointers.size < 2 &&
                         !activeGestures.has('rotate') && !activeGestures.has('zoom')) {
                         // 短暫寬限：若緊接著是雙指旋轉/縮放，gestureStart 會取消解除
@@ -1557,7 +1557,6 @@
                         clearTimeout(dragUnlockTimer);
                         dragUnlockTimer = null;
                     }
-                    if (map.stop) map.stop();
                 };
                 const pointerDone = (e) => {
                     if (e.pointerId !== undefined) activePointers.delete(e.pointerId);
