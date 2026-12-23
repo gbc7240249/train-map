@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224a</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224b</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3402,7 +3402,15 @@
                 const c = boardCache[selStation.id];
                 const head = `<div class="row-m" style="padding:8px 0 2px">📍 ${selStation.name} 即時到離站</div>`;
                 if (!c) { box.innerHTML = head + '<div class="sheet-empty">載入中…</div>'; return; }
-                if (!c.list.length) { box.innerHTML = head + `<div class="sheet-empty">此站目前無即時看板資料${c.err ? '（' + c.err + '）' : ''}</div>`; return; }
+                if (!c.list.length) {
+                    // 深夜無車時 TDX 回 404，改顯示今日時刻表接下來班次
+                    const nowM = new Date().getHours() * 60 + new Date().getMinutes();
+                    const rows = [];
+                    traTimetables.forEach(t => { const st = t.stops.find(x => String(x.stationId) === String(selStation.id)); if (st) { const m = st.depMin != null ? st.depMin : st.arrMin; if (m != null && m >= nowM - 5) rows.push({ no: t.trainNo, type: t.trainType, end: t.destName, m }); } });
+                    rows.sort((a, b) => a.m - b.m);
+                    box.innerHTML = head + (rows.length ? '<div class="row-m" style="padding:4px 0">目前無即時看板，顯示時刻表班次</div>' + rows.slice(0, 24).map(r => `<div class="row"><div class="row-no">${r.no}</div><div class="row-main"><div class="row-t">${r.type || ''} → ${r.end || ''}</div><div class="row-m">${String(Math.floor(r.m / 60) % 24).padStart(2, '0')}:${String(r.m % 60).padStart(2, '0')}</div></div></div>`).join('') : '<div class="sheet-empty">此站目前無即時看板資料，時刻表也無接下來班次</div>');
+                    return;
+                }
                 const tm = b => b.ScheduleDepartureTime || b.ScheduleArrivalTime || b.ScheduleTime || '';
                 box.innerHTML = head + [...c.list].sort((a, b) => tm(a).localeCompare(tm(b))).slice(0, 24).map(b => {
                     const no = String(b.TrainNo || '');
