@@ -706,12 +706,14 @@
         .arrival-btn:active { transform:scale(.96); }
     
         .arrival-select { padding:9px 14px; border-radius:12px; border:1.5px solid #cbd5e1; background:#f8fafc; font-size:0.98rem; font-weight:600; color:#1e293b; }
+    
+        .api-input:disabled, .btn-save-api:disabled { opacity:.45; filter:grayscale(.6); }
     </style>
 </head>
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224h</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224i</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -800,6 +802,7 @@
             </div>
             <div class="api-btn-row">
                 <button type="button" id="saveApiBtn" class="btn-save-api">儲存並同步 TDX</button>
+                <button type="button" id="editApiBtn" class="btn-save-api" style="display:none;background:#2563eb;">修改</button>
                 <details class="hint-details"><summary>說明 ▸</summary>
                 <span id="apiStatusText" class="api-status-text">請輸入你自己的 TDX Client ID / Secret，儲存後同步當日班次與誤點</span>
                 </details>
@@ -1401,6 +1404,15 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
+        const editApiBtn = document.getElementById('editApiBtn');
+        function setCredLocked(locked) {
+            tdxClientIdInput.disabled = locked;
+            tdxClientSecretInput.disabled = locked;
+            saveApiBtn.disabled = locked;
+            editApiBtn.style.display = locked ? '' : 'none';
+        }
+        editApiBtn.addEventListener('click', () => setCredLocked(false));
+        if (tdxClientIdInput.value && tdxClientSecretInput.value) setCredLocked(true);
         saveApiBtn.addEventListener('click', async () => {
             if (!hasTdxCredentials()) {
                 showError('請先輸入 TDX Client ID 與 Client Secret。');
@@ -1409,6 +1421,7 @@
             }
             errorMsg.style.display = 'none';
             localStorage.setItem('tdx_client_id', tdxClientIdInput.value.trim());
+            setCredLocked(true);
             localStorage.setItem('tdx_client_secret', tdxClientSecretInput.value.trim());
             tdxToken = null;
             tdxTokenExpireAt = 0;
