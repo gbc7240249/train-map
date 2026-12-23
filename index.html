@@ -461,12 +461,18 @@
             border-color: rgba(252, 165, 165, 0.9);
             color: #fecaca;
         }
-        /* 車頭方向浮動按鈕（車頭在上 / 車頭在下） */
-        .head-dir-btn {
+        /* 地圖右上浮動按鈕組：平面/2.5D、車頭在上/在下、列車開/關 */
+        .map-btn-stack {
             position: absolute;
             top: 10px;
             right: 10px;
             z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 8px;
+        }
+        .map-float-btn {
             padding: 8px 12px;
             font-size: 0.82rem;
             font-weight: 700;
@@ -476,6 +482,41 @@
             border-radius: 8px;
             box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
             cursor: pointer;
+            white-space: nowrap;
+        }
+        .map-float-btn.on {
+            background: #2563eb;
+            border-color: #2563eb;
+            color: #ffffff;
+        }
+        /* 模擬列車（一節，車頭朝上繪製，JS 依行進方向旋轉） */
+        .sim-train {
+            position: absolute;
+            left: 50%;
+            top: 30px;
+            width: 44px;
+            height: 116px;
+            margin-left: -22px;
+            margin-top: -58px;
+            pointer-events: none;
+            z-index: 1;
+            will-change: transform;
+            filter: drop-shadow(3px 5px 4px rgba(15, 23, 42, 0.35));
+        }
+        .sim-train svg { display: block; width: 44px; height: 116px; }
+        /* 顯示列車時：定位點縮小置於車身中央，誤點標籤移到車身右側不被遮住 */
+        .gmap-marker-wrap.train-on .gmap-dot {
+            width: 12px;
+            height: 12px;
+            margin-left: -6px;
+            margin-top: -6px;
+            border-width: 2px;
+            z-index: 4;
+        }
+        .gmap-marker-wrap.train-on .gmap-train-tag {
+            left: calc(50% + 30px);
+            top: 30px;
+            transform: translateY(-50%);
         }
         /* 車站標記（名稱標籤保持正向可讀） */
         .station-marker {
@@ -649,7 +690,11 @@
             點擊「現在位置」開始 GPS 追蹤與 TDX 即時車次比對<br>手動誤點只校正已鎖定車次，未鎖定時使用 TDX 即時誤點
         </div>
         <div id="map"></div>
-        <button type="button" id="headDirBtn" class="head-dir-btn" style="display:none;">車頭在上</button>
+        <div id="mapBtnStack" class="map-btn-stack" style="display:none;">
+            <button type="button" id="viewModeBtn" class="map-float-btn">平面</button>
+            <button type="button" id="headDirBtn" class="map-float-btn" style="display:none;">車頭在上</button>
+            <button type="button" id="trainToggleBtn" class="map-float-btn on">列車：開</button>
+        </div>
         <div id="sheet" class="sheet collapsed">
             <div id="bottomLocBar" class="bottom-loc-bar collapsed">
                 <div id="bottomLocHeader" class="bottom-loc-header">
@@ -690,13 +735,20 @@
         let lastAccuracyM = 0;
         let pathCoords = [];
         let mapLoaded = false;
-        // 2.5D 視角狀態
+        // 2.5D 視角狀態（每次開啟預設平面，不持久化 2.5D 模式）
+        let is25D = false;
+        let showTrain = localStorage.getItem('train_display') !== 'off';
         let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
         let headingKnown = false;
         let currentBearing = 0;
         let currentPitch = 0;
         let viewSettling = false;
-        let pendingNorthUp = false;
+        // 鎖定時手動旋轉：bearing 保持使用者角度，直到按車頭按鈕/切換模式才回復方向跟隨
+        let manualBearingOverride = false;
+        // 使用者手勢追蹤：手勢中 renderLoop 絕不 jumpTo/easeTo，避免跟拖曳互搶
+        const activeGestures = new Set();
+        const activePointers = new Set();
+        let dragUnlockTimer = null;
         let followAnimUntil = 0;
         let watchId = null;
         let gpsWaitTimer = null;      // 第一筆定位等待計時（顯示秒數/逾時提示）
@@ -764,6 +816,9 @@
         const mapEl = document.getElementById('map');
         const mapPlaceholder = document.getElementById('mapPlaceholder');
         const headDirBtn = document.getElementById('headDirBtn');
+        const mapBtnStack = document.getElementById('mapBtnStack');
+        const viewModeBtn = document.getElementById('viewModeBtn');
+        const trainToggleBtn = document.getElementById('trainToggleBtn');
 
         // 上方控制面板收合/展開
         const topCollapseBtn = document.getElementById('topCollapseBtn');
@@ -775,7 +830,7 @@
                 if (map) {
                     setTimeout(() => {
                         map.resize();
-                        if (isAutoFollow) viewSettling = true;
+                        if (isAutoFollow || viewSettling) viewSettling = true;
                     }, 60);
                 }
             });
@@ -869,20 +924,56 @@
         }
 
         function desiredMapBearing() {
-            return headingKnown ? MapView.bearingForMode(currentHeading, headMode) : 0;
+            // heading 未知時 currentHeading 為 0（正北）或最後方向
+            return MapView.bearingForMode(currentHeading, headMode);
         }
-        function followPaddingTop() {
-            return Math.round(((mapEl && mapEl.clientHeight) || 600) * 0.35);
+        function isUserInteracting() {
+            return activeGestures.size > 0 || activePointers.size > 0;
+        }
+        function syncCameraFromMap() {
+            if (!map) return;
+            if (map.getBearing) currentBearing = MapView.normalizeDeg(map.getBearing());
+            if (map.getPitch) currentPitch = map.getPitch();
         }
         function updateHeadDirButtonUI() {
             headDirBtn.textContent = headMode === 'down' ? '車頭在下' : '車頭在上';
+            headDirBtn.style.display = is25D ? 'block' : 'none';
         }
-        updateHeadDirButtonUI();
+        function updateViewModeButtonUI() {
+            viewModeBtn.textContent = is25D ? '2.5D' : '平面';
+            viewModeBtn.classList.toggle('on', is25D);
+            updateHeadDirButtonUI();
+        }
+        function updateTrainToggleUI() {
+            trainToggleBtn.textContent = showTrain ? '列車：開' : '列車：關';
+            trainToggleBtn.classList.toggle('on', showTrain);
+            const wrap = document.getElementById('gmapMarkerWrap');
+            const trainEl = document.getElementById('simTrain');
+            if (wrap) wrap.classList.toggle('train-on', showTrain);
+            if (trainEl) trainEl.style.display = showTrain ? 'block' : 'none';
+        }
+        updateViewModeButtonUI();
+        updateTrainToggleUI();
+        viewModeBtn.addEventListener('click', () => {
+            is25D = !is25D;
+            manualBearingOverride = false;
+            updateViewModeButtonUI();
+            // 開：傾斜 55° 並轉向行進方向（跟隨與否皆然，中心不動）；
+            // 關：動畫回平面正北。renderLoop 的 settling 動畫處理。
+            if (map) viewSettling = true;
+        });
         headDirBtn.addEventListener('click', () => {
+            if (!is25D) return;
             headMode = headMode === 'down' ? 'up' : 'down';
             localStorage.setItem('train_head_direction', headMode);
+            manualBearingOverride = false;
             updateHeadDirButtonUI();
-            if (map && isAutoFollow) viewSettling = true;
+            if (map) viewSettling = true;
+        });
+        trainToggleBtn.addEventListener('click', () => {
+            showTrain = !showTrain;
+            localStorage.setItem('train_display', showTrain ? 'on' : 'off');
+            updateTrainToggleUI();
         });
 
         // 精度圈（GeoJSON 多邊形，pitch/bearing 下正確貼地）
@@ -986,8 +1077,15 @@
         followBtn.addEventListener('click', () => {
             isAutoFollow = !isAutoFollow;
             updateFollowButtonUI();
-            // 開：renderLoop 動畫進 2.5D 跟隨；關：動畫回正北平面
-            if (map) viewSettling = true;
+            if (isAutoFollow) {
+                // 重新鎖定：置中跟隨，bearing 回復模式目標（平面正北 / 2.5D 行進方向）
+                manualBearingOverride = false;
+                if (map) viewSettling = true;
+            } else {
+                // 解除鎖定：畫面停在原地，不強制回正北、不彈回
+                viewSettling = false;
+                syncCameraFromMap();
+            }
         });
 
         function updateFollowButtonUI() {
@@ -1041,15 +1139,16 @@
 
             if (watchId !== null && gpsHasFirstFix) {
                 if (map && currentLat !== null) {
+                    manualBearingOverride = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = 55;
-                    currentBearing = desiredMapBearing();
+                    currentPitch = is25D ? 55 : 0;
+                    currentBearing = is25D ? desiredMapBearing() : 0;
                     map.easeTo({
                         center: [currentLng, currentLat],
                         zoom: 15,
-                        pitch: 55,
+                        pitch: currentPitch,
                         bearing: currentBearing,
-                        padding: { top: followPaddingTop(), bottom: 0, left: 0, right: 0 },
+                        padding: { top: 0, bottom: 0, left: 0, right: 0 },
                         duration: 650
                     });
                     fetchTaiwanRegion(currentLat, currentLng);
@@ -1329,8 +1428,9 @@
             if (!map) {
                 mapPlaceholder.style.display = 'none';
                 mapEl.style.display = 'block';
-                headDirBtn.style.display = 'block';
-                updateHeadDirButtonUI();
+                mapBtnStack.style.display = 'flex';
+                updateViewModeButtonUI();
+                updateTrainToggleUI();
 
                 currentLat = lat;
                 currentLng = lng;
@@ -1339,8 +1439,9 @@
                 lastAccuracyM = accuracy;
                 pathCoords.push([lat, lng]);
 
-                currentPitch = isAutoFollow ? 55 : 0;
-                currentBearing = isAutoFollow ? desiredMapBearing() : 0;
+                // 每次開啟預設平面正北；使用者按 2.5D 才傾斜旋轉
+                currentPitch = 0;
+                currentBearing = 0;
                 map = new maplibregl.Map({
                     container: 'map',
                     style: {
@@ -1362,35 +1463,116 @@
                     bearing: currentBearing,
                     maxPitch: 65,
                     attributionControl: false,
-                    padding: { top: isAutoFollow ? followPaddingTop() : 0, bottom: 0, left: 0, right: 0 }
+                    padding: { top: 0, bottom: 0, left: 0, right: 0 }
                 });
                 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
 
+                // 手勢追蹤：手勢進行中 renderLoop 不碰相機，拖曳才不會被 jumpTo 搶回去。
+                // 平移拖曳解除跟隨；雙指旋轉/縮放/傾斜不解除（鎖定時可自由旋轉視角）。
+                const gestureStart = (name) => () => {
+                    activeGestures.add(name);
+                    viewSettling = false;
+                    if (name === 'rotate' || name === 'zoom' || name === 'pitch') {
+                        // 雙指手勢可能先觸發 dragstart：取消待解除，保留跟隨
+                        if (dragUnlockTimer !== null) {
+                            clearTimeout(dragUnlockTimer);
+                            dragUnlockTimer = null;
+                        }
+                    }
+                };
+                const gestureEnd = (name) => () => {
+                    activeGestures.delete(name);
+                    if (name === 'rotate') {
+                        // 手動旋轉後角度保持，不強制回行進方向
+                        manualBearingOverride = true;
+                    }
+                    if (!isUserInteracting()) syncCameraFromMap();
+                };
                 map.on('dragstart', () => {
-                    if (isAutoFollow) {
-                        isAutoFollow = false;
-                        updateFollowButtonUI();
-                        pendingNorthUp = true;
+                    activeGestures.add('drag');
+                    viewSettling = false;
+                    followAnimUntil = 0;
+                    if (map.stop) map.stop();
+                    if (isAutoFollow && activePointers.size < 2 &&
+                        !activeGestures.has('rotate') && !activeGestures.has('zoom')) {
+                        // 短暫寬限：若緊接著是雙指旋轉/縮放，gestureStart 會取消解除
+                        if (dragUnlockTimer !== null) clearTimeout(dragUnlockTimer);
+                        dragUnlockTimer = setTimeout(() => {
+                            dragUnlockTimer = null;
+                            if (isAutoFollow && !activeGestures.has('rotate') &&
+                                !activeGestures.has('zoom') && activePointers.size < 2) {
+                                isAutoFollow = false;
+                                updateFollowButtonUI();
+                            }
+                        }, 200);
                     }
                 });
-                map.on('dragend', () => {
-                    if (pendingNorthUp) {
-                        pendingNorthUp = false;
-                        viewSettling = true;
+                map.on('dragend', gestureEnd('drag'));
+                map.on('zoomstart', gestureStart('zoom'));
+                map.on('zoomend', gestureEnd('zoom'));
+                map.on('rotatestart', gestureStart('rotate'));
+                map.on('rotateend', gestureEnd('rotate'));
+                map.on('pitchstart', gestureStart('pitch'));
+                map.on('pitchend', gestureEnd('pitch'));
+                // 指標按下即暫停相機跟隨，讓拖曳能順利啟動（不因單純點按解除跟隨）
+                mapEl.addEventListener('pointerdown', (e) => {
+                    if (e.pointerId !== undefined) activePointers.add(e.pointerId);
+                    if (activePointers.size >= 2 && dragUnlockTimer !== null) {
+                        clearTimeout(dragUnlockTimer);
+                        dragUnlockTimer = null;
                     }
                 });
+                const pointerDone = (e) => {
+                    if (e.pointerId !== undefined) activePointers.delete(e.pointerId);
+                    if (!isUserInteracting()) syncCameraFromMap();
+                };
+                mapEl.addEventListener('pointerup', pointerDone);
+                mapEl.addEventListener('pointercancel', pointerDone);
 
                 const markerEl = document.createElement('div');
                 markerEl.innerHTML = `
-                    <div class="gmap-marker-wrap">
+                    <div class="gmap-marker-wrap" id="gmapMarkerWrap">
                         <div class="gmap-rotator" id="gmapRotator">
                             <div class="gmap-beam"></div>
                             <div class="gmap-arrow-tip"></div>
+                        </div>
+                        <div class="sim-train" id="simTrain" aria-hidden="true">
+                            <svg viewBox="0 0 44 116" xmlns="http://www.w3.org/2000/svg">
+                                <defs>
+                                    <linearGradient id="trainBody" x1="0" y1="0" x2="1" y2="0">
+                                        <stop offset="0" stop-color="#94a3b8"/>
+                                        <stop offset="0.25" stop-color="#e2e8f0"/>
+                                        <stop offset="0.55" stop-color="#f8fafc"/>
+                                        <stop offset="1" stop-color="#94a3b8"/>
+                                    </linearGradient>
+                                </defs>
+                                <!-- 車身側裙/陰影層（2.5D 厚度感） -->
+                                <path d="M25 3 L36 16 L36 104 Q36 112 28 112 L16 112 Q8 112 8 104 L8 16 Z" fill="#475569" transform="translate(2.5 3)"/>
+                                <!-- 車身（車頭朝上） -->
+                                <path d="M22 2 L34 15 L34 103 Q34 111 26 111 L18 111 Q10 111 10 103 L10 15 Z" fill="url(#trainBody)" stroke="#64748b" stroke-width="1.2"/>
+                                <!-- 藍色腰帶 -->
+                                <path d="M10 30 L34 30 L34 38 L10 38 Z" fill="#2563eb"/>
+                                <path d="M10 96 L34 96 L34 101 L10 101 Z" fill="#2563eb" opacity="0.75"/>
+                                <!-- 車頭擋風玻璃與頭燈 -->
+                                <path d="M22 6 L30 15 L30 24 L14 24 L14 15 Z" fill="#0f172a"/>
+                                <circle cx="15.5" cy="27.5" r="2" fill="#fde68a" stroke="#b45309" stroke-width="0.6"/>
+                                <circle cx="28.5" cy="27.5" r="2" fill="#fde68a" stroke="#b45309" stroke-width="0.6"/>
+                                <!-- 車頂設備 -->
+                                <rect x="16" y="44" width="12" height="16" rx="2" fill="#cbd5e1" stroke="#94a3b8"/>
+                                <rect x="16" y="66" width="12" height="16" rx="2" fill="#cbd5e1" stroke="#94a3b8"/>
+                                <path d="M22 84 L16 92 M22 84 L28 92 M16 92 L28 92" stroke="#64748b" stroke-width="1.4" fill="none"/>
+                                <!-- 車門線 -->
+                                <path d="M12 42 L12 90 M32 42 L32 90" stroke="#94a3b8" stroke-width="1"/>
+                                <!-- 車尾燈 -->
+                                <circle cx="15.5" cy="106" r="1.8" fill="#ef4444"/>
+                                <circle cx="28.5" cy="106" r="1.8" fill="#ef4444"/>
+                            </svg>
                         </div>
                         <div class="gmap-dot"></div>
                         <div class="gmap-train-tag" id="gmapTrainTag" style="display:none;"></div>
                     </div>
                 `;
+                updateTrainToggleUI();
                 userMarker = new maplibregl.Marker({ element: markerEl, anchor: 'center', offset: [0, 30] })
                     .setLngLat([lng, lat])
                     .addTo(map);
@@ -2440,13 +2622,13 @@
                     updateFollowButtonUI();
                     viewSettling = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = 0;
-                    currentBearing = 0;
+                    currentPitch = is25D ? 55 : 0;
+                    currentBearing = is25D ? currentBearing : 0;
                     map.easeTo({
                         center: [st.lng, st.lat],
                         zoom: 14,
-                        pitch: 0,
-                        bearing: 0,
+                        pitch: currentPitch,
+                        bearing: currentBearing,
                         padding: { top: 0, bottom: 0, left: 0, right: 0 },
                         duration: 650
                     });
@@ -2497,50 +2679,48 @@
                 headingDisplay.classList.remove('moving');
             }
 
-            // 2.5D 跟隨 / 回正北動畫（pitch、bearing、padding 平滑過渡）
-            if (map && Date.now() >= followAnimUntil) {
-                const targetPitch = isAutoFollow ? 55 : 0;
-                const targetBearing = isAutoFollow ? desiredMapBearing() : 0;
-                const pitchDiff = targetPitch - currentPitch;
-                const bearingDelta = MapView.shortestDelta(currentBearing, targetBearing);
-                const needsView = isAutoFollow || viewSettling ||
-                    Math.abs(pitchDiff) > 0.05 || Math.abs(bearingDelta) > 0.4;
-                const userGesturing = (map.isZooming && map.isZooming()) ||
-                    (map.isRotating && map.isRotating());
-                if (needsView && !userGesturing) {
+            // 相機跟隨 / 模式切換動畫。手勢進行中絕不 jumpTo，拖曳才自由。
+            // 鎖定時定位點在畫面正中心（padding 0）；手動旋轉後 bearing 保持使用者角度。
+            if (map && Date.now() >= followAnimUntil && !isUserInteracting()) {
+                if (isAutoFollow || viewSettling) {
+                    const targetPitch = is25D ? 55 : 0;
+                    const targetBearing = manualBearingOverride
+                        ? currentBearing
+                        : (is25D ? desiredMapBearing() : 0);
+                    const pitchDiff = targetPitch - currentPitch;
                     currentPitch += pitchDiff * 0.08;
                     if (Math.abs(targetPitch - currentPitch) < 0.05) currentPitch = targetPitch;
                     currentBearing = MapView.stepAngle(currentBearing, targetBearing);
-                    if (!isAutoFollow && currentPitch === 0 &&
-                        Math.abs(MapView.shortestDelta(currentBearing, 0)) <= 0.4) {
-                        currentBearing = 0;
+                    if (currentPitch === targetPitch &&
+                        Math.abs(MapView.shortestDelta(currentBearing, targetBearing)) <= 0.4) {
+                        currentBearing = MapView.normalizeDeg(targetBearing);
                         viewSettling = false;
                     }
                     const opts = {
                         pitch: currentPitch,
                         bearing: currentBearing,
-                        padding: {
-                            top: Math.round(followPaddingTop() * (currentPitch / 55)),
-                            bottom: 0, left: 0, right: 0
-                        }
+                        padding: { top: 0, bottom: 0, left: 0, right: 0 }
                     };
                     if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
                     map.jumpTo(opts);
-                } else if (!isAutoFollow && !viewSettling) {
-                    // 自由操作時同步狀態，讓箭頭方向與實際地圖 bearing 一致
-                    if (map.getBearing) currentBearing = MapView.normalizeDeg(map.getBearing());
-                    if (map.getPitch) currentPitch = map.getPitch();
+                } else {
+                    // 自由操作：相機停在使用者放的位置，只同步狀態供箭頭/列車旋轉
+                    syncCameraFromMap();
                 }
             }
 
+            const mapBearingNow = (map && map.getBearing) ? map.getBearing() : currentBearing;
+            const screenAngle = MapView.normalizeDeg(currentHeading - mapBearingNow);
             const rotator = document.getElementById('gmapRotator');
             if (rotator) {
-                rotator.classList.toggle('visible', isMoving);
+                rotator.classList.toggle('visible', isMoving && !showTrain);
                 if (headingKnown) {
-                    const mapBearing = (map && map.getBearing) ? map.getBearing() : currentBearing;
-                    rotator.style.transform =
-                        `rotate(${MapView.normalizeDeg(currentHeading - mapBearing)}deg)`;
+                    rotator.style.transform = `rotate(${screenAngle}deg)`;
                 }
+            }
+            const trainEl = document.getElementById('simTrain');
+            if (trainEl && showTrain) {
+                trainEl.style.transform = `rotate(${screenAngle}deg)`;
             }
 
             requestAnimationFrame(renderLoop);
