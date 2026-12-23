@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223z</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ab</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -752,7 +752,7 @@
                     <div id="notifyStatus" class="notify-status"></div>
                     <div id="notifyStops" class="notify-stops"></div>
                 </div>
-                <div id="arrivalBanner" class="arrival-banner"></div>
+                <div id="arrivalBanner" class="arrival-banner"><div id="arrivalBannerText"></div><button type="button" id="arrivalConfirmBtn" style="margin-top:10px;padding:10px 36px;border:none;border-radius:999px;background:#ffffff;color:#dc2626;font-size:1rem;font-weight:800;cursor:pointer;">確定</button></div>
                 <div class="manual-lock-row">
                     <input type="text" id="manualTrainInput" class="manual-train-input" inputmode="numeric" pattern="[0-9]*" placeholder="手動輸入車次，如 283" />
                     <button type="button" id="manualLockBtn" class="btn-manual-lock">鎖定</button>
@@ -1313,6 +1313,9 @@
             } catch (e) {}
         }
         document.getElementById('arrivalTestBtn').addEventListener('click', playArrivalRing);
+        document.getElementById('arrivalConfirmBtn').addEventListener('click', () => {
+            if (window.__stopArrivalAlert) window.__stopArrivalAlert();
+        });
         updateArrivalUI();
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
@@ -2897,9 +2900,11 @@
         const manualLockBtn = document.getElementById('manualLockBtn');
         const manualLockMsg = document.getElementById('manualLockMsg');
         function doManualLockInput() {
-            const no = (manualTrainInput.value || '').trim();
-            if (!no) { manualLockMsg.textContent = '請輸入車次'; return; }
-            if (trainEngine.manualLock(no, Date.now())) {
+            const noRaw = (manualTrainInput.value || '').trim();
+            if (!noRaw) { manualLockMsg.textContent = '請輸入車次'; return; }
+            syncEngineData();
+            const found = traTimetables.find(t => String(t.trainNo).replace(/^0+/, '') === noRaw.replace(/^0+/, ''));
+            if (found && trainEngine.manualLock(String(found.trainNo), Date.now())) {
                 manualLockMsg.textContent = '';
                 manualTrainInput.value = '';
                 manualTrainInput.blur();
@@ -3018,15 +3023,30 @@
                 ? `到站警示：下一通知站 ${nextChecked.st.stationName}，距離 ${(nextChecked.dist / 1000).toFixed(1)}km（${arrivalDistM >= 1000 ? (arrivalDistM / 1000) + 'km' : arrivalDistM + 'm'} 內通知）`
                 : '到站警示：勾選要通知的停靠站';
         }
+        let arrivalAlertTimer = null;
+        function stopArrivalAlertKeepBanner() {
+            if (arrivalAlertTimer) { clearInterval(arrivalAlertTimer); arrivalAlertTimer = null; }
+        }
+        window.__stopArrivalAlert = stopArrivalAlert;
+        function stopArrivalAlert() {
+            if (arrivalAlertTimer) { clearInterval(arrivalAlertTimer); arrivalAlertTimer = null; }
+            if (navigator.vibrate) navigator.vibrate(0);
+            const banner = document.getElementById('arrivalBanner');
+            if (banner) banner.style.display = 'none';
+        }
         function fireArrivalAlert(stationName, distM) {
             const banner = document.getElementById('arrivalBanner');
-            if (banner) {
-                banner.textContent = `即將抵達 ${stationName}站（距離約 ${(distM / 1000).toFixed(1)}km）`;
-                banner.style.display = 'block';
-                setTimeout(() => { banner.style.display = 'none'; }, 30000);
-            }
-            playArrivalRing();
-            if (arrivalVibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
+            const textEl = document.getElementById('arrivalBannerText');
+            if (textEl) textEl.textContent = `即將抵達 ${stationName}站（距離約 ${(distM / 1000).toFixed(1)}km）`;
+            if (banner) banner.style.display = 'block';
+            // 持續響鈴/震動（依使用者設定），直到按下「確定」
+            stopArrivalAlertKeepBanner();
+            const ringOnce = () => {
+                playArrivalRing();
+                if (arrivalVibrate && navigator.vibrate) navigator.vibrate([1000, 200, 1000, 200, 1000, 200, 1000, 200, 1500]); // 力度最強：長震連續
+            };
+            ringOnce();
+            arrivalAlertTimer = setInterval(ringOnce, 7000);
             if ('Notification' in window && Notification.permission === 'granted') {
                 try { new Notification('到站警示', { body: `即將抵達 ${stationName}站` }); } catch (e) {}
             }
@@ -3123,6 +3143,21 @@
                         ? '候選車次接近，確認後將自動鎖定；也可點下方車次直接鎖定。'
                         : '持續確認中，稍後自動鎖定；也可點下方車次直接鎖定。')
                     : null);
+            } else if (result.mode === 'locked' && result.lockedTrainNo) {
+                const info = traTimetables.find(t => String(t.trainNo) === String(result.lockedTrainNo));
+                updateMapTrainTag(null);
+                if (info) {
+                    trainNoDisplay.textContent = `${formatShortTrainLabel(info.trainType, info.trainNo)}（往${info.destName}）`;
+                    trainStatusBadge.style.display = "none";
+                    const first = info.stops[0], last = info.stops[info.stops.length - 1];
+                    trainSubDisplay.textContent = `目前時間此車次未行駛中｜${first.stationName} ${minToHhmm(first.depMin != null ? first.depMin : first.arrMin)} 開 → ${last.stationName} ${minToHhmm(last.arrMin != null ? last.arrMin : last.depMin)} 到｜停靠 ${info.stops.length} 站`;
+                    setTrainHint(null);
+                } else {
+                    trainNoDisplay.textContent = "查無此車次（今日時刻表）";
+                    trainStatusBadge.style.display = "none";
+                    trainSubDisplay.textContent = "";
+                    setTrainHint(null);
+                }
             } else {
                 updateMapTrainTag(null);
                 trainNoDisplay.textContent = "目前時段無吻合班次";
