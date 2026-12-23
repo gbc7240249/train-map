@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223as</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223av</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3029,6 +3029,18 @@
                 const i = train.stops.findIndex(st => String(st.stationId) === String(display.nextStop.stationId));
                 if (i >= 0) startIdx = i;
             }
+            // 依推算位置+時刻清掉已過的站（誤點/手動鎖定時 nextStop 可能落後）
+            const nowD = new Date();
+            const nowMin = nowD.getHours() * 60 + nowD.getMinutes();
+            const delay = display && display.effectiveDelay ? display.effectiveDelay : 0;
+            let posIdx = startIdx;
+            train.stops.forEach((st, i) => {
+                const t = (st.depMin != null ? st.depMin : st.arrMin);
+                if (t != null && t + delay < nowMin - 20) posIdx = Math.max(posIdx, i + 1);
+                const coord = traStations.find(x => String(x.id) === String(st.stationId));
+                if (coord && getDistanceMeters(lat, lng, coord.lat, coord.lng) < 1500) posIdx = Math.max(posIdx, i);
+            });
+            startIdx = Math.min(posIdx, train.stops.length - 1);
             const upcoming = train.stops.slice(startIdx);
             area.style.display = '';
             const sig = result.lockedTrainNo + '|' + upcoming.map(st => st.stationId).join(',');
@@ -3086,7 +3098,7 @@
                 if (!nextChecked && upcoming.includes(st)) nextChecked = { st, dist };
                 const speedMps = (typeof lastGpsCtx !== 'undefined' && lastGpsCtx.speedKmh) ? lastGpsCtx.speedKmh / 3.6 : 0;
                 const triggerDist = arrivalDistM + speedMps * 5; // 提前5秒預判，補GPS延遲
-                if (dist <= triggerDist && !arrivalNotified.has(key)) {
+                if (dist <= triggerDist && !arrivalNotified.has(key) && !(window.__suppressKey === key && Date.now() < window.__suppressUntil)) {
                     arrivalNotified.add(key);
                     fireArrivalAlert(st.stationName, dist, key);
                 }
@@ -3154,6 +3166,9 @@
             if (arrivalAlertTimer) { clearInterval(arrivalAlertTimer); arrivalAlertTimer = null; }
             // 按下確定：該站勾選跟著勾銷
             if (arrivalAlertKey) {
+                window.__suppressKey = arrivalAlertKey;
+                window.__suppressUntil = Date.now() + 10 * 60 * 1000;
+                arrivalNotified.add(arrivalAlertKey);
                 arrivalChecked.delete(arrivalAlertKey);
                 localStorage.setItem('arrival_checked', JSON.stringify([...arrivalChecked]));
                 const cb = document.querySelector(`[data-notify-key="${arrivalAlertKey}"]`);
