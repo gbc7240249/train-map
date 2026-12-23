@@ -432,24 +432,23 @@
             margin-left: -38px;
             background: conic-gradient(
                 from -28deg at 50% 100%,
-                rgba(37, 99, 235, 0.45) 0deg,
-                rgba(59, 130, 246, 0.22) 28deg,
+                rgba(59, 130, 246, 0) 0deg,
+                rgba(37, 99, 235, 0.42) 28deg,
                 rgba(59, 130, 246, 0) 56deg,
                 rgba(59, 130, 246, 0) 360deg
             );
             clip-path: polygon(50% 100%, 8% 0%, 92% 0%);
-            filter: blur(0.5px);
         }
         .gmap-arrow-tip {
             position: absolute;
             left: 50%;
-            top: 26px;
-            margin-left: -6px;
+            top: 20px;
+            margin-left: -10px;
             width: 0;
             height: 0;
-            border-left: 6px solid transparent;
-            border-right: 6px solid transparent;
-            border-bottom: 10px solid #1d4ed8;
+            border-left: 10px solid transparent;
+            border-right: 10px solid transparent;
+            border-bottom: 16px solid #1d4ed8;
         }
         .gmap-dot {
             position: absolute;
@@ -648,7 +647,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223h</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223j</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1629,7 +1628,7 @@
                         <div class="sim-train" id="simTrain" aria-hidden="true">
                             <svg class="train-flat" id="trainFlat" viewBox="0 0 30 214" xmlns="http://www.w3.org/2000/svg">
                                 <!-- 俯視列車四節（車頭朝上，車頭箭頭在最前方） -->
-                                <path d="M15 0 L23 12 L18 12 L18 15 L12 15 L12 12 L7 12 Z" fill="#2563eb"/>
+                                <path d="M15 0 L27 14 L20 14 L20 18 L10 18 L10 14 L3 14 Z" fill="#2563eb"/>
                                 <path d="M4 56 L4 24 Q4 16 15 16 Q26 16 26 24 L26 56 Q26 62 20 62 L10 62 Q4 62 4 56 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
                                 <path d="M7 23 L23 23 L21 28 L9 28 Z" fill="#2e3a47"/>
                                 <rect x="5.5" y="30" width="2" height="26" fill="#5b7fa6"/>
@@ -2468,7 +2467,7 @@
             }
             const scoreEls = candidateChipsEl.querySelectorAll('.cand-score');
             list.forEach((c, i) => {
-                if (scoreEls[i]) scoreEls[i].textContent = `${Math.round(c.score)}分`;
+                if (scoreEls[i]) scoreEls[i].textContent = `${Math.max(0, Math.min(100, Math.round(c.score)))}%`;
             });
             candidateChipsEl.style.display = list.length ? 'flex' : 'none';
         }
