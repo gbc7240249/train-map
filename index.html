@@ -672,7 +672,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223q</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223r</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3006,9 +3006,9 @@
             if (trainEl && showTrain) {
                 const zoomNow = (map && map.getZoom) ? map.getZoom() : 15;
                 const trainScale = Math.max(0.1, Math.min(8, Math.pow(2, zoomNow - 15)));
-                trainEl.style.transform = is25D
-                    ? `perspective(320px) rotateX(38deg) rotate(${screenAngle}deg) scale(${trainScale})`
-                    : `rotate(${screenAngle}deg) scale(${trainScale})`;
+                // 2.5D：列車沿自身長軸壓扁到與地圖傾斜一致的透視比例（pitch68 -> 約0.45）
+                const pitchSquash = is25D ? Math.max(0.42, Math.cos(currentPitch * Math.PI / 180) + 0.08) : 1;
+                trainEl.style.transform = `rotate(${screenAngle}deg) scale(${trainScale}, ${trainScale * pitchSquash})`;
             }
 
             requestAnimationFrame(renderLoop);
