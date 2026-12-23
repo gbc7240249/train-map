@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ar</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223as</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3164,6 +3164,8 @@
             const ns = document.getElementById('notifyStatus');
             if (ns) ns.textContent = '到站警示：勾選要通知的停靠站';
             if (window.AndroidBridge && AndroidBridge.vibrateStop) AndroidBridge.vibrateStop();
+            if (window.AndroidBridge && AndroidBridge.clearTarget) AndroidBridge.clearTarget();
+            window.__lastTargetSig = null;
             if (navigator.vibrate) navigator.vibrate(0);
             const banner = document.getElementById('arrivalBanner');
             if (banner) banner.style.display = 'none';
