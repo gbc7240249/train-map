@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ac</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ae</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2076,7 +2076,11 @@
                 });
                 // 2.5D 樣式：灰階（原廠統一暖灰）／光影加強（依高度分色+每棟微調）／衛星圖（Esri 空拍地面+光影建築）
                 const applyStyle25d = () => {
-                    if (!map.getLayer('building-3d')) return;
+                    if (!map.getLayer('building-3d')) {
+                        // 已退回圖片底圖時，按樣式按鈕重試載入向量底圖
+                        if (window.__retryVectorStyle) window.__retryVectorStyle();
+                        return;
+                    }
                     const tone = (a, b, c) => ['case',
                         ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 0], a,
                         ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 1], b, c];
@@ -2143,9 +2147,23 @@
                     map.once('style.load', () => { mapLoaded = true; ensureOverlayLayers(); });
                 };
                 map.on('error', (e) => {
-                    if (!mapLoaded && e && e.error && /openfreemap|style/i.test(String(e.error.message || e.error))) fallbackToRaster();
+                    // 只在 style 本身抓不到時退回；圖磚/字型等個別錯誤不退回
+                    const msg = String((e && e.error && (e.error.message || e.error)) || '');
+                    if (!mapLoaded && /failed to load style|style.*(404|failed)/i.test(msg)) fallbackToRaster();
                 });
-                setTimeout(fallbackToRaster, 10000);
+                setTimeout(fallbackToRaster, 30000);
+                window.__retryVectorStyle = () => {
+                    if (map.getLayer('building-3d')) { applyStyle25d(); return; }
+                    styleFallbackDone = false;
+                    mapLoaded = false;
+                    map.setStyle('https://tiles.openfreemap.org/styles/liberty');
+                    map.once('style.load', () => {
+                        mapLoaded = true;
+                        ensureOverlayLayers();
+                        applyStyle25d();
+                    });
+                    setTimeout(fallbackToRaster, 30000);
+                };
 
                 recentMovePoints.push({ lat, lng, time: now });
                 requestAnimationFrame(renderLoop);
@@ -2781,6 +2799,7 @@
                 }
 
                 function checkUnlock(obs, ctx, lockedCand, nearest) {
+                    if (lockSource === 'manual') return; // 手動鎖定：系統無法改，再按一下才解除
                     const train = trains.find(t => t.trainNo === lockedTrainNo);
                     if (!train) { doUnlock('train-gone', obs.nowMs, null); return; }
                     const { delay } = effectiveDelay(train);
@@ -2904,7 +2923,15 @@
             if (!noRaw) { manualLockMsg.textContent = '請輸入車次'; return; }
             syncEngineData();
             const found = traTimetables.find(t => String(t.trainNo).replace(/^0+/, '') === noRaw.replace(/^0+/, ''));
-            if (found && trainEngine.manualLock(String(found.trainNo), Date.now())) {
+            const curState = trainEngine.getState();
+            if (found && curState.mode === 'locked' && String(curState.lockedTrainNo) === String(found.trainNo)) {
+                trainEngine.manualReset(Date.now());
+                manualLockMsg.textContent = '已解除鎖定';
+                manualTrainInput.value = '';
+                manualTrainInput.blur();
+                chipSignature = '';
+                if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
+            } else if (found && trainEngine.manualLock(String(found.trainNo), Date.now())) {
                 manualLockMsg.textContent = '';
                 manualTrainInput.value = '';
                 manualTrainInput.blur();
@@ -2921,7 +2948,12 @@
             candidateChipsEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-lock-train]');
                 if (!btn) return;
-                if (trainEngine.manualLock(btn.dataset.lockTrain, Date.now())) {
+                const st = trainEngine.getState();
+                if (st.mode === 'locked' && String(st.lockedTrainNo) === String(btn.dataset.lockTrain)) {
+                    trainEngine.manualReset(Date.now());
+                    chipSignature = '';
+                    if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
+                } else if (trainEngine.manualLock(btn.dataset.lockTrain, Date.now())) {
                     chipSignature = '';
                     if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
                 }
