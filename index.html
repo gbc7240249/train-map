@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ab</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ac</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2912,6 +2912,7 @@
                 if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
             } else {
                 manualLockMsg.textContent = '查無此車次（今日時刻表）';
+                updateMapTrainTag(null);
             }
         }
         if (manualLockBtn) manualLockBtn.addEventListener('click', doManualLockInput);
@@ -3120,8 +3121,19 @@
             }
 
             if (display) {
-                // 地圖標籤顯示車次 + 誤點（鎖定與偵測中皆顯示目前推算車次）
-                updateMapTrainTag(display.effectiveDelay, display.trainNo);
+                // 地圖標籤顯示車次 + 誤點；鎖定車次目前未行駛中（查無行駛資料）時不顯示標籤
+                let tagDelay = display.effectiveDelay;
+                if (result.mode === 'locked') {
+                    const info = traTimetables.find(t => String(t.trainNo) === String(result.lockedTrainNo));
+                    if (info && info.stops.length) {
+                        const nowMin = now.getHours() * 60 + now.getMinutes();
+                        const firstMin = info.stops[0].depMin != null ? info.stops[0].depMin : info.stops[0].arrMin;
+                        const lastStop = info.stops[info.stops.length - 1];
+                        const lastMin = lastStop.arrMin != null ? lastStop.arrMin : lastStop.depMin;
+                        if (nowMin < firstMin - 30 || nowMin > lastMin + 30) tagDelay = null;
+                    }
+                }
+                updateMapTrainTag(tagDelay, display.trainNo);
                 trainNoDisplay.textContent = `${formatShortTrainLabel(display.trainType, display.trainNo)}（往${display.destName}）`;
                 trainStatusBadge.style.display = "inline-block";
                 if (display.effectiveDelay > 0) {
