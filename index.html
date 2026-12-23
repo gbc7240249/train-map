@@ -327,7 +327,7 @@
         .notify-stops { display: flex; flex-wrap: wrap; gap: 6px; }
         .notify-stop { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1.5px solid #cbd5e1; border-radius: 999px; font-size: 0.85rem; cursor: pointer; background: #ffffff; }
         .notify-stop.checked { background: #dbeafe; border-color: #2563eb; color: #1e40af; font-weight: 700; }
-        .arrival-banner { display: none; margin-top: 10px; padding: 12px; border-radius: 12px; background: #dc2626; color: #ffffff; font-weight: 800; font-size: 1.02rem; text-align: center; }
+        .arrival-banner { display: none; position: fixed; top: 12px; left: 12px; right: 12px; z-index: 9999; padding: 16px 12px; border-radius: 14px; background: #dc2626; color: #ffffff; font-weight: 800; font-size: 1.08rem; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,0.35); }
         .manual-lock-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
         .manual-train-input { flex: 1; min-width: 0; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.92rem; }
         .btn-manual-lock { padding: 8px 16px; border: none; border-radius: 10px; background: #2563eb; color: #ffffff; font-weight: 700; cursor: pointer; }
@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ag</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ai</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -752,7 +752,7 @@
                     <div id="notifyStatus" class="notify-status"></div>
                     <div id="notifyStops" class="notify-stops"></div>
                 </div>
-                <div id="arrivalBanner" class="arrival-banner"><div id="arrivalBannerText"></div><button type="button" id="arrivalConfirmBtn" style="margin-top:10px;padding:10px 36px;border:none;border-radius:999px;background:#ffffff;color:#dc2626;font-size:1rem;font-weight:800;cursor:pointer;">確定</button></div>
+                <div id="arrivalBanner" class="arrival-banner"><div id="arrivalBannerText"></div><button type="button" id="arrivalConfirmBtn" style="margin-top:10px;padding:10px 36px;border:none;border-radius:999px;background:#ffffff;color:#dc2626;font-size:1rem;font-weight:800;cursor:pointer;">關閉</button></div>
                 <div class="manual-lock-row">
                     <input type="text" id="manualTrainInput" class="manual-train-input" inputmode="numeric" pattern="[0-9]*" placeholder="手動輸入車次，如 283" />
                     <button type="button" id="manualLockBtn" class="btn-manual-lock">鎖定</button>
@@ -1317,6 +1317,7 @@
             if (window.__stopArrivalAlert) window.__stopArrivalAlert();
         });
         updateArrivalUI();
+        if (arrivalOn && window.AndroidBridge && AndroidBridge.setBackground) AndroidBridge.setBackground(true);
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
             manualBearingOverride = false;
@@ -3053,6 +3054,15 @@
                     fireArrivalAlert(st.stationName, dist, key);
                 }
             }
+            if (arrivalAlertKey) {
+                const sid = arrivalAlertKey.split(':')[1];
+                const coord = traStations.find(x => String(x.id) === String(sid));
+                const textEl = document.getElementById('arrivalBannerText');
+                if (coord && textEl) {
+                    const d = getDistanceMeters(lat, lng, coord.lat, coord.lng);
+                    textEl.textContent = `即將抵達 ${arrivalAlertStation}站，距離 ${(d / 1000).toFixed(2)} 公里`;
+                }
+            }
             const statusEl = document.getElementById('notifyStatus');
             statusEl.textContent = nextChecked
                 ? `到站警示：下一通知站 ${nextChecked.st.stationName}，距離 ${(nextChecked.dist / 1000).toFixed(1)}km（${arrivalDistM >= 1000 ? (arrivalDistM / 1000) + 'km' : arrivalDistM + 'm'} 內通知）`
@@ -3072,23 +3082,29 @@
                 const cb = document.querySelector(`[data-notify-key="${arrivalAlertKey}"]`);
                 if (cb) { cb.checked = false; const lbl = cb.closest('.notify-stop'); if (lbl) lbl.classList.remove('checked'); }
                 arrivalAlertKey = null;
+                arrivalAlertStation = null;
             }
+            const ns = document.getElementById('notifyStatus');
+            if (ns) ns.textContent = '到站警示：勾選要通知的停靠站';
+            if (window.AndroidBridge && AndroidBridge.vibrateStop) AndroidBridge.vibrateStop();
             if (navigator.vibrate) navigator.vibrate(0);
             const banner = document.getElementById('arrivalBanner');
             if (banner) banner.style.display = 'none';
         }
         let arrivalAlertKey = null;
+        let arrivalAlertStation = null;
         function fireArrivalAlert(stationName, distM, key) {
             arrivalAlertKey = key || null;
             const banner = document.getElementById('arrivalBanner');
+            arrivalAlertStation = stationName;
             const textEl = document.getElementById('arrivalBannerText');
-            if (textEl) textEl.textContent = `即將抵達 ${stationName}站（距離約 ${(distM / 1000).toFixed(1)}km）`;
+            if (textEl) textEl.textContent = `即將抵達 ${stationName}站，距離 ${(distM / 1000).toFixed(2)} 公里`;
             if (banner) banner.style.display = 'block';
             // 持續響鈴/震動（依使用者設定），直到按下「確定」
             stopArrivalAlertKeepBanner();
             const ringOnce = () => {
                 playArrivalRing();
-                if (arrivalVibrate && navigator.vibrate) navigator.vibrate([1000, 200, 1000, 200, 1000, 200, 1000, 200, 1500]); // 力度最強：長震連續
+                if (arrivalVibrate) { if (window.AndroidBridge && AndroidBridge.vibrateStrong) AndroidBridge.vibrateStrong(); else if (navigator.vibrate) navigator.vibrate([1000, 200, 1000, 200, 1000, 200, 1000, 200, 1500]); } // 力度最強
             };
             ringOnce();
             arrivalAlertTimer = setInterval(ringOnce, 7000);
