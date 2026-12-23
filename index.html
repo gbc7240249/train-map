@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223aw</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224a</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3436,8 +3436,8 @@
             const c = boardCache[id];
             if (!force && c && Date.now() - c.t < 30000) return;
             try {
-                const raw = await fetchTdxJson('LiveBoard/' + id);
-                boardCache[id] = { t: Date.now(), list: Array.isArray(raw) ? raw : (raw.LiveBoards || []) };
+                const raw = await fetchTdxJson('StationLiveBoard/' + id);
+                boardCache[id] = { t: Date.now(), list: Array.isArray(raw) ? raw : (raw.StationLiveBoards || raw.LiveBoards || []) };
             } catch (e) {
                 boardCache[id] = { t: Date.now(), list: [], err: e.message };
             }
