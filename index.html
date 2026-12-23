@@ -318,6 +318,9 @@
             background: #dcfce7;
             color: #15803d;
         }
+        .hint-details { font-size: 0.72rem; color: #64748b; margin-top: 2px; }
+        .hint-details summary { cursor: pointer; color: #2563eb; font-weight: 600; list-style: none; }
+        .hint-details summary::-webkit-details-marker { display: none; }
         .train-sub {
             margin-top: 4px;
             font-size: 0.75rem;
@@ -672,7 +675,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223r</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223s</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -718,9 +721,11 @@
                     <span class="train-no" id="trainNoDisplay">尚未定位（請按現在位置）</span>
                     <span class="train-badge" id="trainStatusBadge" style="display:none;">--</span>
                 </div>
-                <div class="train-sub" id="trainSubDisplay">
-                    系統將自動串接 TDX 台鐵當日時刻表與即時誤點（TrainLiveBoard），結合 GPS 位置、速度與停站行為判斷車次並自動鎖定；轉乘下車會自動解除鎖定、等待下一班。
-                </div>
+                <div class="train-sub" id="trainSubDisplay"></div>
+                <details id="trainHintDetails" class="hint-details" style="display:none;">
+                    <summary>說明 ▸</summary>
+                    <div id="trainHintText"></div>
+                </details>
                 <div class="train-actions">
                     <span id="lockStateBadge" class="lock-badge">偵測中</span>
                     <button type="button" id="redetectBtn" class="btn-redetect">換車／重新偵測</button>
@@ -748,7 +753,9 @@
             </div>
             <div class="api-btn-row">
                 <button type="button" id="saveApiBtn" class="btn-save-api">儲存並同步 TDX</button>
+                <details class="hint-details"><summary>說明 ▸</summary>
                 <span id="apiStatusText" class="api-status-text">請輸入你自己的 TDX Client ID / Secret，儲存後同步當日班次與誤點</span>
+                </details>
             </div>
         </div>
         <!-- 列車光影設定 -->
@@ -923,6 +930,18 @@
         const trainNoDisplay = document.getElementById('trainNoDisplay');
         const trainStatusBadge = document.getElementById('trainStatusBadge');
         const trainSubDisplay = document.getElementById('trainSubDisplay');
+        const trainHintDetails = document.getElementById('trainHintDetails');
+        const trainHintText = document.getElementById('trainHintText');
+        function setTrainHint(text) {
+            if (!trainHintDetails) return;
+            if (text) {
+                trainHintText.textContent = text;
+                trainHintDetails.style.display = '';
+            } else {
+                trainHintDetails.style.display = 'none';
+            }
+        }
+        setTrainHint('系統將自動串接 TDX 台鐵當日時刻表與即時誤點（TrainLiveBoard），結合 GPS 位置、速度與停站行為判斷車次並自動鎖定；轉乘下車會自動解除鎖定、等待下一班。');
         const errorMsg = document.getElementById('errorMsg');
         const mapEl = document.getElementById('map');
         const mapPlaceholder = document.getElementById('mapPlaceholder');
@@ -1068,14 +1087,17 @@
             viewModeBtn.classList.toggle('on', is25D);
             updateHeadDirButtonUI();
             updateFlatHeadingButtonUI();
+            updateTrainToggleUI();
         }
         function updateTrainToggleUI() {
             trainToggleBtn.textContent = showTrain ? '列車：開' : '列車：關';
             trainToggleBtn.classList.toggle('on', showTrain);
+            // 2.5D 模式隱藏模擬列車（傾斜下看起來怪），只留藍色 V 方向指示
+            const trainVisible = showTrain && !is25D;
             const wrap = document.getElementById('gmapMarkerWrap');
             const trainEl = document.getElementById('simTrain');
-            if (wrap) wrap.classList.toggle('train-on', showTrain);
-            if (trainEl) trainEl.style.display = showTrain ? 'block' : 'none';
+            if (wrap) wrap.classList.toggle('train-on', trainVisible);
+            if (trainEl) trainEl.style.display = trainVisible ? 'block' : 'none';
         }
         updateViewModeButtonUI();
         updateTrainToggleUI();
@@ -2722,8 +2744,8 @@
                 trainNoDisplay.textContent = `等待下一班${stName ? `（${stName}站）` : ''}`;
                 trainStatusBadge.style.display = "none";
                 const prev = result.lastUnlockedTrainNo ? `已自動解除 ${result.lastUnlockedTrainNo} 次鎖定。` : '';
-                trainSubDisplay.innerHTML =
-                    `${prev}搭上下一班、列車開始移動後會自動鎖定新車次；也可點下方候選車次手動鎖定。`;
+                trainSubDisplay.innerHTML = prev;
+                setTrainHint('搭上下一班、列車開始移動後會自動鎖定新車次；也可點下方候選車次手動鎖定。');
                 return;
             }
 
@@ -2745,18 +2767,19 @@
                 const delaySourceText = display.delaySource === 'manual' ? "手動校正（僅鎖定車次）" : "TDX 即時";
                 let subHtml = `${segTextOf(display)}｜誤點來源：${delaySourceText}`;
                 if (display.liveStationName) subHtml += `（TDX 動態站：${display.liveStationName}）`;
-                if (result.mode === 'detecting') {
-                    subHtml += result.margin < 10
-                        ? `<br>候選車次接近，確認後將自動鎖定；也可點下方車次直接鎖定。`
-                        : `<br>持續確認中，稍後自動鎖定；也可點下方車次直接鎖定。`;
-                }
                 trainSubDisplay.innerHTML = subHtml;
+                setTrainHint(result.mode === 'detecting'
+                    ? (result.margin < 10
+                        ? '候選車次接近，確認後將自動鎖定；也可點下方車次直接鎖定。'
+                        : '持續確認中，稍後自動鎖定；也可點下方車次直接鎖定。')
+                    : null);
             } else {
                 updateMapTrainTag(null);
                 trainNoDisplay.textContent = "目前時段無吻合班次";
                 trainStatusBadge.style.display = "none";
                 const stName = nearestList[0] ? `${nearestList[0].name} 附近` : "目前位置";
-                trainSubDisplay.textContent = `${stName}目前時間（${clockDisplay.textContent}）未比對到相近班次；鎖定車次後可用上方「手動誤點」校正，或按「更新誤點」。`;
+                trainSubDisplay.textContent = `${stName}目前時間（${clockDisplay.textContent}）未比對到相近班次。`;
+                setTrainHint('鎖定車次後可用上方「手動誤點」校正，或按「更新誤點」。');
             }
         }
 
@@ -2997,7 +3020,7 @@
             const screenAngle = MapView.normalizeDeg(displayHeading - mapBearingNow);
             const rotator = document.getElementById('gmapRotator');
             if (rotator) {
-                rotator.classList.toggle('visible', headingKnown && !showTrain);
+                rotator.classList.toggle('visible', headingKnown && !(showTrain && !is25D));
                 if (headingKnown) {
                     rotator.style.transform = `rotate(${screenAngle}deg)`;
                 }
