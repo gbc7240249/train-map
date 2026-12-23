@@ -557,6 +557,9 @@
             filter: drop-shadow(0 0 3px var(--train-glow, #2563eb)) drop-shadow(0 0 7px var(--train-glow, #2563eb)) drop-shadow(0 0 14px var(--train-glow, #2563eb));
         }
         body.no-train-glow .sim-train svg { filter: none; }
+        .style25d-row { display: flex; gap: 8px; margin-top: 8px; }
+        .style25d-btn { flex: 1; padding: 9px 0; border-radius: 10px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #334155; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+        .style25d-btn.selected { background: #2563eb; border-color: #2563eb; color: #ffffff; }
         .glow-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
         .glow-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(15,23,42,0.25); cursor: pointer; padding: 0; }
         .glow-swatch.selected { border-color: #0f172a; box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #0f172a; }
@@ -675,7 +678,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223t</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223v</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -777,6 +780,17 @@
                 <span style="font-size:0.8rem; color:#64748b;">自訂色</span>
             </div>
         </div>
+        <!-- 2.5D 樣式設定 -->
+        <div class="api-panel">
+            <div class="api-panel-title">
+                <span>2.5D 樣式</span>
+            </div>
+            <div class="style25d-row" id="style25dRow">
+                <button type="button" class="style25d-btn" data-style25d="gray">灰階</button>
+                <button type="button" class="style25d-btn" data-style25d="light">光影加強</button>
+                <button type="button" class="style25d-btn" data-style25d="satellite">衛星圖</button>
+            </div>
+        </div>
 
     </div>
 
@@ -841,6 +855,7 @@
         // 2.5D 視角狀態（每次開啟預設平面，不持久化 2.5D 模式）
         let is25D = false;
         let showTrain = localStorage.getItem('train_display') !== 'off';
+        let style25d = localStorage.getItem('map_style_25d') || 'light'; // gray | light | satellite
         let trainGlowOn = localStorage.getItem('train_glow_on') !== 'off';
         let trainGlowColor = localStorage.getItem('train_glow_color') || '#2563eb';
         let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
@@ -1123,6 +1138,20 @@
         });
         glowCustomColor.addEventListener('input', () => { trainGlowColor = glowCustomColor.value; trainGlowOn = true; saveTrainGlow(); });
         updateTrainGlowUI();
+        function updateStyle25dUI() {
+            document.querySelectorAll('.style25d-btn').forEach(el => {
+                el.classList.toggle('selected', el.dataset.style25d === style25d);
+            });
+        }
+        document.querySelectorAll('.style25d-btn').forEach(el => {
+            el.addEventListener('click', () => {
+                style25d = el.dataset.style25d;
+                localStorage.setItem('map_style_25d', style25d);
+                updateStyle25dUI();
+                if (window.__applyStyle25d) window.__applyStyle25d();
+            });
+        });
+        updateStyle25dUI();
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
             manualBearingOverride = false;
@@ -1878,7 +1907,56 @@
                 map.on('load', () => {
                     mapLoaded = true;
                     ensureOverlayLayers();
+                    applyStyle25d();
                 });
+                // 2.5D 樣式：灰階（原廠統一暖灰）／光影加強（依高度分色+每棟微調）／衛星圖（Esri 空拍地面+光影建築）
+                const applyStyle25d = () => {
+                    if (!map.getLayer('building-3d')) return;
+                    const tone = (a, b, c) => ['case',
+                        ['==', ['%', ['coalesce', ['id'], 0], 3], 0], a,
+                        ['==', ['%', ['coalesce', ['id'], 0], 3], 1], b, c];
+                    if (style25d === 'gray') {
+                        map.setPaintProperty('building-3d', 'fill-extrusion-color', 'hsl(35,8%,85%)');
+                        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.8);
+                        if (map.getLayer('building')) map.setPaintProperty('building', 'fill-color', 'hsl(35,8%,85%)');
+                        try { map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.5, position: [1.15, 210, 30] }); } catch (e) {}
+                    } else {
+                        map.setPaintProperty('building-3d', 'fill-extrusion-color', ['case',
+                            ['<', ['get', 'render_height'], 8], tone('#e8dcc8', '#dfd0b8', '#e3d5c2'),
+                            ['<', ['get', 'render_height'], 18], tone('#ddd3c4', '#d2c6b4', '#e6d9c9'),
+                            ['<', ['get', 'render_height'], 35], tone('#cfd4d8', '#c3c9ce', '#d9dde0'),
+                            tone('#b9c4cc', '#aebbc4', '#c6d0d8')]);
+                        map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.95);
+                        map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true);
+                        if (map.getLayer('building')) {
+                            map.setPaintProperty('building', 'fill-color', ['case',
+                                ['<', ['get', 'render_height'], 18], '#e2d6c2',
+                                ['<', ['get', 'render_height'], 35], '#d3d8db', '#bcc8d0']);
+                        }
+                        try { map.setLight({ anchor: 'map', color: '#ffffff', intensity: 0.55, position: [1.2, 210, 35] }); } catch (e) {}
+                    }
+                    // 衛星地面層（插在地面色塊之下、道路標籤建築之上仍可見）
+                    if (!map.getSource('satellite')) {
+                        map.addSource('satellite', {
+                            type: 'raster',
+                            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+                            tileSize: 256, maxzoom: 18,
+                            attribution: 'Esri, Maxar, Earthstar Geographics'
+                        });
+                        map.addLayer({ id: 'satellite-layer', type: 'raster', source: 'satellite' },
+                            map.getLayer('park') ? 'park' : undefined);
+                    }
+                    const satOn = style25d === 'satellite';
+                    map.setLayoutProperty('satellite-layer', 'visibility', satOn ? 'visible' : 'none');
+                    // 衛星模式隱藏地面色塊，避免蓋住空拍圖
+                    ['park', 'park_outline', 'landuse_residential', 'landcover_wood', 'landcover_grass',
+                     'landcover_ice', 'landcover_wetland', 'landuse_pitch', 'landuse_track',
+                     'landuse_cemetery', 'landuse_hospital', 'landuse_school', 'water',
+                     'landcover_sand', 'aeroway_fill'].forEach(id => {
+                        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', satOn ? 'none' : 'visible');
+                    });
+                };
+                window.__applyStyle25d = applyStyle25d;
                 // 向量底圖載入失敗（網路/服務問題）時退回 OSM 圖片底圖，避免地圖空白
                 let styleFallbackDone = false;
                 const fallbackToRaster = () => {
