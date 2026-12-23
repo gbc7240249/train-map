@@ -520,10 +520,10 @@
             position: absolute;
             left: 50%;
             top: 30px;
-            width: 21px;
-            height: 150px;
-            margin-left: -10.5px;
-            margin-top: -75px;
+            width: 17px;
+            height: 120px;
+            margin-left: -8.5px;
+            margin-top: -60px;
             pointer-events: none;
             z-index: 1;
             will-change: transform;
@@ -536,10 +536,10 @@
         }
         /* 俯視車頂繪製（車頭朝上），平面與 2.5D 共用 */
         .sim-train svg.train-flat {
-            width: 21px;
-            height: 150px;
-            margin-left: -10.5px;
-            margin-top: -75px;
+            width: 17px;
+            height: 120px;
+            margin-left: -8.5px;
+            margin-top: -60px;
         }
         /* 顯示列車時：定位點縮小置於車身中央，誤點標籤移到車身右側不被遮住 */
         .gmap-marker-wrap.train-on .gmap-dot {
@@ -648,7 +648,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223g</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223h</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1217,7 +1217,7 @@
                 if (map && currentLat !== null) {
                     manualBearingOverride = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = is25D ? 63 : 0;
+                    currentPitch = is25D ? 70 : 0;
                     currentBearing = is25D ? desiredMapBearing() : flatDesiredBearing();
                     map.easeTo({
                         center: [currentLng, currentLat],
@@ -1537,7 +1537,7 @@
                     zoom: 15,
                     pitch: currentPitch,
                     bearing: currentBearing,
-                    maxPitch: 70,
+                    maxPitch: 75,
                     attributionControl: false,
                     padding: { top: 0, bottom: 0, left: 0, right: 0 }
                 });
@@ -2704,7 +2704,7 @@
                     updateFollowButtonUI();
                     viewSettling = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = is25D ? 63 : 0;
+                    currentPitch = is25D ? 70 : 0;
                     currentBearing = is25D ? currentBearing : flatDesiredBearing();
                     map.easeTo({
                         center: [st.lng, st.lat],
@@ -2765,12 +2765,12 @@
             // 鎖定時定位點在畫面正中心（padding 0）；手動旋轉後 bearing 保持使用者角度。
             if (map && Date.now() >= followAnimUntil && !isUserInteracting() && dragUnlockTimer === null) {
                 if (isAutoFollow || viewSettling) {
-                    const targetPitch = is25D ? 63 : 0;
+                    const targetPitch = is25D ? 70 : 0;
                     const targetBearing = manualBearingOverride
                         ? currentBearing
                         : (is25D ? desiredMapBearing() : flatDesiredBearing());
                     const pitchDiff = targetPitch - currentPitch;
-                    currentPitch += pitchDiff * 0.08;
+                    currentPitch += pitchDiff * 0.15;
                     if (Math.abs(targetPitch - currentPitch) < 0.05) currentPitch = targetPitch;
                     currentBearing = MapView.stepAngle(currentBearing, targetBearing);
                     if (currentPitch === targetPitch &&
