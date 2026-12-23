@@ -532,7 +532,13 @@
             position: absolute;
             left: 50%;
             top: 50%;
+            filter: drop-shadow(0 0 3px var(--train-glow, #2563eb)) drop-shadow(0 0 7px var(--train-glow, #2563eb)) drop-shadow(0 0 14px var(--train-glow, #2563eb));
         }
+        body.no-train-glow .sim-train svg { filter: none; }
+        .glow-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .glow-swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(15,23,42,0.25); cursor: pointer; padding: 0; }
+        .glow-swatch.selected { border-color: #0f172a; box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #0f172a; }
+        .glow-custom { width: 44px; height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 2px; background: #ffffff; cursor: pointer; }
         /* 俯視車頂繪製（車頭朝上），平面與 2.5D 共用 */
         .sim-train svg.train-flat {
             width: 17px;
@@ -647,7 +653,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223j</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223k</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -726,6 +732,25 @@
                 <span id="apiStatusText" class="api-status-text">請輸入你自己的 TDX Client ID / Secret，儲存後同步當日班次與誤點</span>
             </div>
         </div>
+        <!-- 列車光影設定 -->
+        <div class="api-panel">
+            <div class="api-panel-title">
+                <span>列車光影</span>
+                <button type="button" id="glowToggleBtn" class="btn-api-toggle">光影：開</button>
+            </div>
+            <div class="glow-row" id="glowSwatches">
+                <button type="button" class="glow-swatch" data-glow="#2563eb" style="background:#2563eb;" title="藍"></button>
+                <button type="button" class="glow-swatch" data-glow="#06b6d4" style="background:#06b6d4;" title="青"></button>
+                <button type="button" class="glow-swatch" data-glow="#22c55e" style="background:#22c55e;" title="綠"></button>
+                <button type="button" class="glow-swatch" data-glow="#eab308" style="background:#eab308;" title="黃"></button>
+                <button type="button" class="glow-swatch" data-glow="#f97316" style="background:#f97316;" title="橘"></button>
+                <button type="button" class="glow-swatch" data-glow="#ef4444" style="background:#ef4444;" title="紅"></button>
+                <button type="button" class="glow-swatch" data-glow="#a855f7" style="background:#a855f7;" title="紫"></button>
+                <button type="button" class="glow-swatch" data-glow="#ffffff" style="background:#ffffff;" title="白"></button>
+                <input type="color" id="glowCustomColor" class="glow-custom" value="#2563eb" title="自訂色" />
+                <span style="font-size:0.8rem; color:#64748b;">自訂色</span>
+            </div>
+        </div>
 
     </div>
 
@@ -783,6 +808,8 @@
         // 2.5D 視角狀態（每次開啟預設平面，不持久化 2.5D 模式）
         let is25D = false;
         let showTrain = localStorage.getItem('train_display') !== 'off';
+        let trainGlowOn = localStorage.getItem('train_glow_on') !== 'off';
+        let trainGlowColor = localStorage.getItem('train_glow_color') || '#2563eb';
         let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
         // 平面朝向：north=朝北、south=朝南、actual=依實際行進方向
         let flatHeadingMode = ['north','south','actual'].includes(localStorage.getItem('train_flat_heading'))
@@ -1023,6 +1050,28 @@
         }
         updateViewModeButtonUI();
         updateTrainToggleUI();
+        const glowToggleBtn = document.getElementById('glowToggleBtn');
+        const glowCustomColor = document.getElementById('glowCustomColor');
+        function updateTrainGlowUI() {
+            document.documentElement.style.setProperty('--train-glow', trainGlowColor);
+            document.body.classList.toggle('no-train-glow', !trainGlowOn);
+            glowToggleBtn.textContent = trainGlowOn ? '光影：開' : '光影：關';
+            if (glowCustomColor.value !== trainGlowColor) glowCustomColor.value = trainGlowColor;
+            document.querySelectorAll('.glow-swatch').forEach(el => {
+                el.classList.toggle('selected', el.dataset.glow === trainGlowColor);
+            });
+        }
+        function saveTrainGlow() {
+            localStorage.setItem('train_glow_on', trainGlowOn ? 'on' : 'off');
+            localStorage.setItem('train_glow_color', trainGlowColor);
+            updateTrainGlowUI();
+        }
+        glowToggleBtn.addEventListener('click', () => { trainGlowOn = !trainGlowOn; saveTrainGlow(); });
+        document.querySelectorAll('.glow-swatch').forEach(el => {
+            el.addEventListener('click', () => { trainGlowColor = el.dataset.glow; trainGlowOn = true; saveTrainGlow(); });
+        });
+        glowCustomColor.addEventListener('input', () => { trainGlowColor = glowCustomColor.value; trainGlowOn = true; saveTrainGlow(); });
+        updateTrainGlowUI();
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
             manualBearingOverride = false;
