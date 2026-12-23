@@ -692,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223af</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223ag</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3032,7 +3032,7 @@
                 }).join('');
                 stopsEl.querySelectorAll('[data-notify-key]').forEach(cb => {
                     cb.addEventListener('change', () => {
-                        if (cb.checked) arrivalChecked.add(cb.dataset.notifyKey);
+                        if (cb.checked) { arrivalChecked.add(cb.dataset.notifyKey); arrivalNotified.delete(cb.dataset.notifyKey); }
                         else arrivalChecked.delete(cb.dataset.notifyKey);
                         localStorage.setItem('arrival_checked', JSON.stringify([...arrivalChecked]));
                         cb.closest('.notify-stop').classList.toggle('checked', cb.checked);
@@ -3050,7 +3050,7 @@
                 if (!nextChecked) nextChecked = { st, dist };
                 if (dist <= arrivalDistM && !arrivalNotified.has(key)) {
                     arrivalNotified.add(key);
-                    fireArrivalAlert(st.stationName, dist);
+                    fireArrivalAlert(st.stationName, dist, key);
                 }
             }
             const statusEl = document.getElementById('notifyStatus');
@@ -3065,11 +3065,21 @@
         window.__stopArrivalAlert = stopArrivalAlert;
         function stopArrivalAlert() {
             if (arrivalAlertTimer) { clearInterval(arrivalAlertTimer); arrivalAlertTimer = null; }
+            // 按下確定：該站勾選跟著勾銷
+            if (arrivalAlertKey) {
+                arrivalChecked.delete(arrivalAlertKey);
+                localStorage.setItem('arrival_checked', JSON.stringify([...arrivalChecked]));
+                const cb = document.querySelector(`[data-notify-key="${arrivalAlertKey}"]`);
+                if (cb) { cb.checked = false; const lbl = cb.closest('.notify-stop'); if (lbl) lbl.classList.remove('checked'); }
+                arrivalAlertKey = null;
+            }
             if (navigator.vibrate) navigator.vibrate(0);
             const banner = document.getElementById('arrivalBanner');
             if (banner) banner.style.display = 'none';
         }
-        function fireArrivalAlert(stationName, distM) {
+        let arrivalAlertKey = null;
+        function fireArrivalAlert(stationName, distM, key) {
+            arrivalAlertKey = key || null;
             const banner = document.getElementById('arrivalBanner');
             const textEl = document.getElementById('arrivalBannerText');
             if (textEl) textEl.textContent = `即將抵達 ${stationName}站（距離約 ${(distM / 1000).toFixed(1)}km）`;
