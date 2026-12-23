@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>TDX 台鐵即時車次辨識、GPS 追蹤與附近列車</title>
+    <title>TDX 即時車次辨識、GPS 追蹤與附近列車</title>
     <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <style>
         * {
@@ -520,10 +520,10 @@
             position: absolute;
             left: 50%;
             top: 30px;
-            width: 30px;
-            height: 214px;
-            margin-left: -15px;
-            margin-top: -107px;
+            width: 21px;
+            height: 150px;
+            margin-left: -10.5px;
+            margin-top: -75px;
             pointer-events: none;
             z-index: 1;
             will-change: transform;
@@ -536,10 +536,10 @@
         }
         /* 俯視車頂繪製（車頭朝上），平面與 2.5D 共用 */
         .sim-train svg.train-flat {
-            width: 30px;
-            height: 214px;
-            margin-left: -15px;
-            margin-top: -107px;
+            width: 21px;
+            height: 150px;
+            margin-left: -10.5px;
+            margin-top: -75px;
         }
         /* 顯示列車時：定位點縮小置於車身中央，誤點標籤移到車身右側不被遮住 */
         .gmap-marker-wrap.train-on .gmap-dot {
@@ -551,7 +551,7 @@
             z-index: 4;
         }
         .gmap-marker-wrap.train-on .gmap-train-tag {
-            left: calc(50% + 20px);
+            left: calc(50% + 15px);
             top: 30px;
             transform: translateY(-50%);
         }
@@ -648,7 +648,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223f</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223g</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2804,14 +2804,16 @@
             const screenAngle = MapView.normalizeDeg(currentHeading - mapBearingNow);
             const rotator = document.getElementById('gmapRotator');
             if (rotator) {
-                rotator.classList.toggle('visible', headingKnown);
+                rotator.classList.toggle('visible', headingKnown && !showTrain);
                 if (headingKnown) {
                     rotator.style.transform = `rotate(${screenAngle}deg)`;
                 }
             }
             const trainEl = document.getElementById('simTrain');
             if (trainEl && showTrain) {
-                trainEl.style.transform = `rotate(${screenAngle}deg)`;
+                const zoomNow = (map && map.getZoom) ? map.getZoom() : 15;
+                const trainScale = Math.max(0.1, Math.min(8, Math.pow(2, zoomNow - 15)));
+                trainEl.style.transform = `rotate(${screenAngle}deg) scale(${trainScale})`;
             }
 
             requestAnimationFrame(renderLoop);
