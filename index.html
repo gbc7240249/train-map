@@ -675,7 +675,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223s</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223t</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1719,19 +1719,8 @@
                 currentBearing = 0;
                 map = new maplibregl.Map({
                     container: 'map',
-                    style: {
-                        version: 8,
-                        sources: {
-                            osm: {
-                                type: 'raster',
-                                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-                                tileSize: 256,
-                                maxzoom: 19,
-                                attribution: '&copy; OpenStreetMap contributors'
-                            }
-                        },
-                        layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
-                    },
+                    // 向量底圖（OpenFreeMap Liberty，OSM 資料、免費免金鑰，內建 3D 建築擠出）
+                    style: 'https://tiles.openfreemap.org/styles/liberty',
                     center: [lng, lat],
                     zoom: 15,
                     pitch: currentPitch,
@@ -1863,26 +1852,57 @@
                     .addTo(map);
                 updateTrainToggleUI();
 
-                map.on('load', () => {
-                    mapLoaded = true;
-                    map.addSource('accuracy', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[]] } } });
-                    map.addLayer({
-                        id: 'accuracy-fill', type: 'fill', source: 'accuracy',
-                        paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.12 }
-                    });
-                    map.addLayer({
-                        id: 'accuracy-line', type: 'line', source: 'accuracy',
-                        paint: { 'line-color': '#2563eb', 'line-width': 1 }
-                    });
-                    map.addSource('path', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
-                    map.addLayer({
-                        id: 'path-line', type: 'line', source: 'path',
-                        layout: { 'line-join': 'round', 'line-cap': 'round' },
-                        paint: { 'line-color': '#2563eb', 'line-width': 4, 'line-opacity': 0.75 }
-                    });
+                const ensureOverlayLayers = () => {
+                    if (!map.getSource('accuracy')) {
+                        map.addSource('accuracy', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[]] } } });
+                        map.addLayer({
+                            id: 'accuracy-fill', type: 'fill', source: 'accuracy',
+                            paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.12 }
+                        });
+                        map.addLayer({
+                            id: 'accuracy-line', type: 'line', source: 'accuracy',
+                            paint: { 'line-color': '#2563eb', 'line-width': 1 }
+                        });
+                    }
+                    if (!map.getSource('path')) {
+                        map.addSource('path', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+                        map.addLayer({
+                            id: 'path-line', type: 'line', source: 'path',
+                            layout: { 'line-join': 'round', 'line-cap': 'round' },
+                            paint: { 'line-color': '#2563eb', 'line-width': 4, 'line-opacity': 0.75 }
+                        });
+                    }
                     updateAccuracyGeoJSON();
                     updatePathGeoJSON();
+                };
+                map.on('load', () => {
+                    mapLoaded = true;
+                    ensureOverlayLayers();
                 });
+                // 向量底圖載入失敗（網路/服務問題）時退回 OSM 圖片底圖，避免地圖空白
+                let styleFallbackDone = false;
+                const fallbackToRaster = () => {
+                    if (styleFallbackDone || mapLoaded) return;
+                    styleFallbackDone = true;
+                    map.setStyle({
+                        version: 8,
+                        sources: {
+                            osm: {
+                                type: 'raster',
+                                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                                tileSize: 256,
+                                maxzoom: 19,
+                                attribution: '&copy; OpenStreetMap contributors'
+                            }
+                        },
+                        layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
+                    });
+                    map.once('style.load', () => { mapLoaded = true; ensureOverlayLayers(); });
+                };
+                map.on('error', (e) => {
+                    if (!mapLoaded && e && e.error && /openfreemap|style/i.test(String(e.error.message || e.error))) fallbackToRaster();
+                });
+                setTimeout(fallbackToRaster, 10000);
 
                 recentMovePoints.push({ lat, lng, time: now });
                 requestAnimationFrame(renderLoop);
