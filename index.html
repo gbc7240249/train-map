@@ -699,7 +699,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223av</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223aw</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3035,8 +3035,7 @@
             const delay = display && display.effectiveDelay ? display.effectiveDelay : 0;
             let posIdx = startIdx;
             train.stops.forEach((st, i) => {
-                const t = (st.depMin != null ? st.depMin : st.arrMin);
-                if (t != null && t + delay < nowMin - 20) posIdx = Math.max(posIdx, i + 1);
+                // 只用位置判斷，不用時刻（誤點大時時刻會誤刪未到站）
                 const coord = traStations.find(x => String(x.id) === String(st.stationId));
                 if (coord && getDistanceMeters(lat, lng, coord.lat, coord.lng) < 1500) posIdx = Math.max(posIdx, i);
             });
