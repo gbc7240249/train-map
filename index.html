@@ -318,6 +318,20 @@
             background: #dcfce7;
             color: #15803d;
         }
+        .arrival-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .arrival-label { font-size: 0.82rem; color: #475569; font-weight: 600; }
+        .arrival-btn { padding: 7px 12px; border-radius: 999px; border: 1.5px solid #cbd5e1; background: #f8fafc; color: #334155; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+        .arrival-btn.selected { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+        .notify-area { margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 8px; }
+        .notify-status { font-size: 0.82rem; color: #1d4ed8; font-weight: 700; margin-bottom: 6px; }
+        .notify-stops { display: flex; flex-wrap: wrap; gap: 6px; }
+        .notify-stop { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 1.5px solid #cbd5e1; border-radius: 999px; font-size: 0.85rem; cursor: pointer; background: #ffffff; }
+        .notify-stop.checked { background: #dbeafe; border-color: #2563eb; color: #1e40af; font-weight: 700; }
+        .arrival-banner { display: none; margin-top: 10px; padding: 12px; border-radius: 12px; background: #dc2626; color: #ffffff; font-weight: 800; font-size: 1.02rem; text-align: center; }
+        .manual-lock-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+        .manual-train-input { flex: 1; min-width: 0; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.92rem; }
+        .btn-manual-lock { padding: 8px 16px; border: none; border-radius: 10px; background: #2563eb; color: #ffffff; font-weight: 700; cursor: pointer; }
+        .manual-lock-msg { font-size: 0.78rem; color: #dc2626; }
         .hint-details { font-size: 0.72rem; color: #64748b; margin-top: 2px; }
         .hint-details summary { cursor: pointer; color: #2563eb; font-weight: 600; list-style: none; }
         .hint-details summary::-webkit-details-marker { display: none; }
@@ -678,7 +692,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223v</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223z</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -734,6 +748,16 @@
                     <button type="button" id="redetectBtn" class="btn-redetect">換車／重新偵測</button>
                 </div>
                 <div id="candidateChips" class="candidate-chips"></div>
+                <div id="notifyArea" class="notify-area" style="display:none;">
+                    <div id="notifyStatus" class="notify-status"></div>
+                    <div id="notifyStops" class="notify-stops"></div>
+                </div>
+                <div id="arrivalBanner" class="arrival-banner"></div>
+                <div class="manual-lock-row">
+                    <input type="text" id="manualTrainInput" class="manual-train-input" inputmode="numeric" pattern="[0-9]*" placeholder="手動輸入車次，如 283" />
+                    <button type="button" id="manualLockBtn" class="btn-manual-lock">鎖定</button>
+                    <span id="manualLockMsg" class="manual-lock-msg"></span>
+                </div>
             </div>
         </div>
     </div>
@@ -789,6 +813,40 @@
                 <button type="button" class="style25d-btn" data-style25d="gray">灰階</button>
                 <button type="button" class="style25d-btn" data-style25d="light">光影加強</button>
                 <button type="button" class="style25d-btn" data-style25d="satellite">衛星圖</button>
+            </div>
+        </div>
+        <!-- 到站警示設定（預設關閉） -->
+        <div class="api-panel">
+            <div class="api-panel-title">
+                <span>到站警示</span>
+                <button type="button" id="arrivalToggleBtn" class="btn-api-toggle">到站警示：關</button>
+            </div>
+            <div id="arrivalSettingsBody" style="display:none;">
+                <div class="arrival-row">
+                    <span class="arrival-label">接近距離</span>
+                    <button type="button" class="arrival-btn" data-arrival-dist="500">500m</button>
+                    <button type="button" class="arrival-btn" data-arrival-dist="1000">1km</button>
+                    <button type="button" class="arrival-btn" data-arrival-dist="3000">3km</button>
+                    <button type="button" class="arrival-btn" data-arrival-dist="5000">5km</button>
+                    <input type="number" id="arrivalDistCustom" class="manual-train-input" style="flex:0 0 110px;" inputmode="numeric" min="50" step="50" placeholder="自訂（公尺）" />
+                    <button type="button" class="arrival-btn" id="arrivalDistCustomBtn">套用</button>
+                </div>
+                <div class="arrival-row">
+                    <span class="arrival-label">鈴聲</span>
+                    <button type="button" class="arrival-btn" data-arrival-ring="beep">電子音</button>
+                    <button type="button" class="arrival-btn" data-arrival-ring="bell">鐘聲</button>
+                    <button type="button" class="arrival-btn" data-arrival-ring="chime">提示音</button>
+                    <button type="button" class="arrival-btn" data-arrival-ring="custom">自訂</button>
+                    <button type="button" class="arrival-btn" id="arrivalTestBtn">試聽</button>
+                </div>
+                <div class="arrival-row" id="arrivalCustomRow" style="display:none;">
+                    <input type="file" id="arrivalCustomFile" accept="audio/*" />
+                    <span id="arrivalCustomName" style="font-size:0.78rem;color:#64748b;"></span>
+                </div>
+                <div class="arrival-row">
+                    <span class="arrival-label">震動</span>
+                    <button type="button" class="arrival-btn" id="arrivalVibrateBtn">震動：開</button>
+                </div>
             </div>
         </div>
 
@@ -856,6 +914,14 @@
         let is25D = false;
         let showTrain = localStorage.getItem('train_display') !== 'off';
         let style25d = localStorage.getItem('map_style_25d') || 'light'; // gray | light | satellite
+        // 到站警示（預設關閉）
+        let arrivalOn = localStorage.getItem('arrival_on') === 'on';
+        let arrivalDistM = parseInt(localStorage.getItem('arrival_dist_m') || '500', 10);
+        let arrivalRing = localStorage.getItem('arrival_ring') || 'chime';
+        let arrivalVibrate = localStorage.getItem('arrival_vibrate') !== 'off';
+        let arrivalChecked = new Set(JSON.parse(localStorage.getItem('arrival_checked') || '[]'));
+        let arrivalNotified = new Set();
+        let notifySignature = '';
         let trainGlowOn = localStorage.getItem('train_glow_on') !== 'off';
         let trainGlowColor = localStorage.getItem('train_glow_color') || '#2563eb';
         let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
@@ -1152,6 +1218,102 @@
             });
         });
         updateStyle25dUI();
+        // ===== 到站警示設定 =====
+        const arrivalToggleBtn = document.getElementById('arrivalToggleBtn');
+        const arrivalSettingsBody = document.getElementById('arrivalSettingsBody');
+        const arrivalCustomRow = document.getElementById('arrivalCustomRow');
+        const arrivalCustomFile = document.getElementById('arrivalCustomFile');
+        const arrivalCustomName = document.getElementById('arrivalCustomName');
+        const arrivalVibrateBtn = document.getElementById('arrivalVibrateBtn');
+        function updateArrivalUI() {
+            arrivalToggleBtn.textContent = arrivalOn ? '到站警示：開' : '到站警示：關';
+            arrivalSettingsBody.style.display = arrivalOn ? '' : 'none';
+            document.querySelectorAll('[data-arrival-dist]').forEach(el =>
+                el.classList.toggle('selected', parseInt(el.dataset.arrivalDist, 10) === arrivalDistM));
+            document.querySelectorAll('[data-arrival-ring]').forEach(el =>
+                el.classList.toggle('selected', el.dataset.arrivalRing === arrivalRing));
+            arrivalCustomRow.style.display = arrivalRing === 'custom' ? '' : 'none';
+            arrivalCustomName.textContent = localStorage.getItem('arrival_custom_name') || '';
+            const customInput = document.getElementById('arrivalDistCustom');
+            if (customInput && document.activeElement !== customInput) customInput.value = arrivalDistM;
+            arrivalVibrateBtn.textContent = arrivalVibrate ? '震動：開' : '震動：關';
+            arrivalVibrateBtn.classList.toggle('selected', arrivalVibrate);
+            const na = document.getElementById('notifyArea');
+            if (na && !arrivalOn) na.style.display = 'none';
+        }
+        arrivalToggleBtn.addEventListener('click', () => {
+            arrivalOn = !arrivalOn;
+            localStorage.setItem('arrival_on', arrivalOn ? 'on' : 'off');
+            if (arrivalOn && 'Notification' in window && Notification.permission === 'default') {
+                Notification.requestPermission().catch(() => {});
+            }
+            updateArrivalUI();
+            if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
+        });
+        document.querySelectorAll('[data-arrival-dist]').forEach(el => el.addEventListener('click', () => {
+            arrivalDistM = parseInt(el.dataset.arrivalDist, 10);
+            localStorage.setItem('arrival_dist_m', String(arrivalDistM));
+            updateArrivalUI();
+        }));
+        document.querySelectorAll('[data-arrival-ring]').forEach(el => el.addEventListener('click', () => {
+            arrivalRing = el.dataset.arrivalRing;
+            localStorage.setItem('arrival_ring', arrivalRing);
+            updateArrivalUI();
+        }));
+        document.getElementById('arrivalDistCustomBtn').addEventListener('click', () => {
+            const v = parseInt(document.getElementById('arrivalDistCustom').value, 10);
+            if (!v || v < 50) return;
+            arrivalDistM = v;
+            localStorage.setItem('arrival_dist_m', String(arrivalDistM));
+            updateArrivalUI();
+        });
+        arrivalVibrateBtn.addEventListener('click', () => {
+            arrivalVibrate = !arrivalVibrate;
+            localStorage.setItem('arrival_vibrate', arrivalVibrate ? 'on' : 'off');
+            updateArrivalUI();
+        });
+        arrivalCustomFile.addEventListener('change', () => {
+            const f = arrivalCustomFile.files && arrivalCustomFile.files[0];
+            if (!f) return;
+            if (f.size > 2 * 1024 * 1024) { arrivalCustomName.textContent = '檔案太大（上限 2MB）'; return; }
+            const reader = new FileReader();
+            reader.onload = () => {
+                try {
+                    localStorage.setItem('arrival_custom_audio', reader.result);
+                    localStorage.setItem('arrival_custom_name', f.name);
+                } catch (e) { arrivalCustomName.textContent = '儲存失敗，檔案太大'; }
+                updateArrivalUI();
+            };
+            reader.readAsDataURL(f);
+        });
+        let arrivalAudioCtx = null;
+        function playArrivalRing() {
+            if (arrivalRing === 'custom') {
+                const data = localStorage.getItem('arrival_custom_audio');
+                if (data) { const a = new Audio(data); a.play().catch(() => {}); return; }
+            }
+            try {
+                arrivalAudioCtx = arrivalAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+                const ctx = arrivalAudioCtx;
+                if (ctx.state === 'suspended') ctx.resume();
+                const notes = arrivalRing === 'beep' ? [880, 880, 880]
+                    : arrivalRing === 'bell' ? [1568, 1175, 1568]
+                    : [784, 988, 1175];
+                notes.forEach((freq, i) => {
+                    const o = ctx.createOscillator(), g = ctx.createGain();
+                    o.type = arrivalRing === 'bell' ? 'triangle' : 'sine';
+                    o.frequency.value = freq;
+                    const t = ctx.currentTime + i * 0.28;
+                    g.gain.setValueAtTime(0.0001, t);
+                    g.gain.exponentialRampToValueAtTime(0.5, t + 0.03);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+                    o.connect(g); g.connect(ctx.destination);
+                    o.start(t); o.stop(t + 0.6);
+                });
+            } catch (e) {}
+        }
+        document.getElementById('arrivalTestBtn').addEventListener('click', playArrivalRing);
+        updateArrivalUI();
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
             manualBearingOverride = false;
@@ -1913,8 +2075,8 @@
                 const applyStyle25d = () => {
                     if (!map.getLayer('building-3d')) return;
                     const tone = (a, b, c) => ['case',
-                        ['==', ['%', ['coalesce', ['id'], 0], 3], 0], a,
-                        ['==', ['%', ['coalesce', ['id'], 0], 3], 1], b, c];
+                        ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 0], a,
+                        ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 1], b, c];
                     if (style25d === 'gray') {
                         map.setPaintProperty('building-3d', 'fill-extrusion-color', 'hsl(35,8%,85%)');
                         map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.8);
@@ -1922,16 +2084,16 @@
                         try { map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.5, position: [1.15, 210, 30] }); } catch (e) {}
                     } else {
                         map.setPaintProperty('building-3d', 'fill-extrusion-color', ['case',
-                            ['<', ['get', 'render_height'], 8], tone('#e8dcc8', '#dfd0b8', '#e3d5c2'),
-                            ['<', ['get', 'render_height'], 18], tone('#ddd3c4', '#d2c6b4', '#e6d9c9'),
-                            ['<', ['get', 'render_height'], 35], tone('#cfd4d8', '#c3c9ce', '#d9dde0'),
+                            ['<', ['coalesce', ['get', 'render_height'], 0], 8], tone('#e8dcc8', '#dfd0b8', '#e3d5c2'),
+                            ['<', ['coalesce', ['get', 'render_height'], 0], 18], tone('#ddd3c4', '#d2c6b4', '#e6d9c9'),
+                            ['<', ['coalesce', ['get', 'render_height'], 0], 35], tone('#cfd4d8', '#c3c9ce', '#d9dde0'),
                             tone('#b9c4cc', '#aebbc4', '#c6d0d8')]);
                         map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.95);
                         map.setPaintProperty('building-3d', 'fill-extrusion-vertical-gradient', true);
                         if (map.getLayer('building')) {
                             map.setPaintProperty('building', 'fill-color', ['case',
-                                ['<', ['get', 'render_height'], 18], '#e2d6c2',
-                                ['<', ['get', 'render_height'], 35], '#d3d8db', '#bcc8d0']);
+                                ['<', ['coalesce', ['get', 'render_height'], 0], 18], '#e2d6c2',
+                                ['<', ['coalesce', ['get', 'render_height'], 0], 35], '#d3d8db', '#bcc8d0']);
                         }
                         try { map.setLight({ anchor: 'map', color: '#ffffff', intensity: 0.55, position: [1.2, 210, 35] }); } catch (e) {}
                     }
@@ -2731,6 +2893,24 @@
                 if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
             });
         }
+        const manualTrainInput = document.getElementById('manualTrainInput');
+        const manualLockBtn = document.getElementById('manualLockBtn');
+        const manualLockMsg = document.getElementById('manualLockMsg');
+        function doManualLockInput() {
+            const no = (manualTrainInput.value || '').trim();
+            if (!no) { manualLockMsg.textContent = '請輸入車次'; return; }
+            if (trainEngine.manualLock(no, Date.now())) {
+                manualLockMsg.textContent = '';
+                manualTrainInput.value = '';
+                manualTrainInput.blur();
+                chipSignature = '';
+                if (targetLat !== null && targetLng !== null) matchTraTrain(targetLat, targetLng, true);
+            } else {
+                manualLockMsg.textContent = '查無此車次（今日時刻表）';
+            }
+        }
+        if (manualLockBtn) manualLockBtn.addEventListener('click', doManualLockInput);
+        if (manualTrainInput) manualTrainInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doManualLockInput(); });
         if (candidateChipsEl) {
             candidateChipsEl.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-lock-train]');
@@ -2781,6 +2961,77 @@
             candidateChipsEl.style.display = list.length ? 'flex' : 'none';
         }
 
+        // ===== 到站警示：選站清單 + 接近觸發 =====
+        function renderArrivalNotify(result, lat, lng) {
+            const area = document.getElementById('notifyArea');
+            if (!area) return;
+            if (!arrivalOn || result.mode !== 'locked' || !result.lockedTrainNo) {
+                area.style.display = 'none';
+                return;
+            }
+            const train = traTimetables.find(t => t.trainNo === result.lockedTrainNo);
+            if (!train) { area.style.display = 'none'; return; }
+            const display = result.displayCandidate;
+            let startIdx = 0;
+            if (display && display.nextStop) {
+                const i = train.stops.findIndex(st => String(st.stationId) === String(display.nextStop.stationId));
+                if (i >= 0) startIdx = i;
+            }
+            const upcoming = train.stops.slice(startIdx);
+            area.style.display = '';
+            const sig = result.lockedTrainNo + '|' + upcoming.map(st => st.stationId).join(',');
+            const stopsEl = document.getElementById('notifyStops');
+            if (sig !== notifySignature) {
+                notifySignature = sig;
+                stopsEl.innerHTML = upcoming.map(st => {
+                    const key = result.lockedTrainNo + ':' + st.stationId;
+                    const t = st.arrMin != null ? st.arrMin : st.depMin;
+                    return `<label class="notify-stop${arrivalChecked.has(key) ? ' checked' : ''}">` +
+                        `<input type="checkbox" data-notify-key="${key}" ${arrivalChecked.has(key) ? 'checked' : ''} />` +
+                        `${st.stationName} ${t != null ? minToHhmm(t) : ''}</label>`;
+                }).join('');
+                stopsEl.querySelectorAll('[data-notify-key]').forEach(cb => {
+                    cb.addEventListener('change', () => {
+                        if (cb.checked) arrivalChecked.add(cb.dataset.notifyKey);
+                        else arrivalChecked.delete(cb.dataset.notifyKey);
+                        localStorage.setItem('arrival_checked', JSON.stringify([...arrivalChecked]));
+                        cb.closest('.notify-stop').classList.toggle('checked', cb.checked);
+                    });
+                });
+            }
+            // 狀態列 + 接近觸發
+            let nextChecked = null;
+            for (const st of upcoming) {
+                const key = result.lockedTrainNo + ':' + st.stationId;
+                if (!arrivalChecked.has(key)) continue;
+                const coord = traStations.find(x => String(x.id) === String(st.stationId));
+                if (!coord) continue;
+                const dist = getDistanceMeters(lat, lng, coord.lat, coord.lng);
+                if (!nextChecked) nextChecked = { st, dist };
+                if (dist <= arrivalDistM && !arrivalNotified.has(key)) {
+                    arrivalNotified.add(key);
+                    fireArrivalAlert(st.stationName, dist);
+                }
+            }
+            const statusEl = document.getElementById('notifyStatus');
+            statusEl.textContent = nextChecked
+                ? `到站警示：下一通知站 ${nextChecked.st.stationName}，距離 ${(nextChecked.dist / 1000).toFixed(1)}km（${arrivalDistM >= 1000 ? (arrivalDistM / 1000) + 'km' : arrivalDistM + 'm'} 內通知）`
+                : '到站警示：勾選要通知的停靠站';
+        }
+        function fireArrivalAlert(stationName, distM) {
+            const banner = document.getElementById('arrivalBanner');
+            if (banner) {
+                banner.textContent = `即將抵達 ${stationName}站（距離約 ${(distM / 1000).toFixed(1)}km）`;
+                banner.style.display = 'block';
+                setTimeout(() => { banner.style.display = 'none'; }, 30000);
+            }
+            playArrivalRing();
+            if (arrivalVibrate && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try { new Notification('到站警示', { body: `即將抵達 ${stationName}站` }); } catch (e) {}
+            }
+        }
+
         // 依 GPS + TDX 時刻表/即時誤點，透過引擎判斷目前搭乘車次（鎖定/區間評分/自動轉乘）
         function matchTraTrain(lat, lng, recalcOnly = false) {
             const nearestList = findNearestStations(lat, lng, 2);
@@ -2817,6 +3068,7 @@
             });
             persistLock(result);
             renderCandidateChips(result);
+            renderArrivalNotify(result, lat, lng);
 
             const display = result.displayCandidate;
             bestTrainNo = result.mode === 'locked'
