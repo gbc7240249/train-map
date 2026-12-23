@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>TDX 台鐵即時車次辨識、GPS 追蹤與附近列車</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
     <style>
         * {
             box-sizing: border-box;
@@ -461,6 +461,50 @@
             border-color: rgba(252, 165, 165, 0.9);
             color: #fecaca;
         }
+        /* 車頭方向浮動按鈕（車頭在上 / 車頭在下） */
+        .head-dir-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            padding: 8px 12px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #1d4ed8;
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid #bfdbfe;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
+            cursor: pointer;
+        }
+        /* 車站標記（名稱標籤保持正向可讀） */
+        .station-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            pointer-events: none;
+        }
+        .station-marker-label {
+            background: rgba(255, 255, 255, 0.95);
+            color: #b91c1c;
+            border: 1px solid #fca5a5;
+            border-radius: 5px;
+            padding: 1px 6px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+        }
+        .station-marker-dot {
+            width: 18px;
+            height: 18px;
+            margin-top: 2px;
+            border-radius: 50%;
+            background: rgba(220, 38, 38, 0.2);
+            border: 3px solid #dc2626;
+            box-sizing: border-box;
+        }
+        .maplibregl-ctrl-attrib { font-size: 10px; }
 
         /* 下方定位資訊抽屜（行政區、座標、速度、誤差、最近車站） */
         .bottom-loc-bar {
@@ -605,6 +649,7 @@
             點擊「現在位置」開始 GPS 追蹤與 TDX 即時車次比對<br>手動誤點只校正已鎖定車次，未鎖定時使用 TDX 即時誤點
         </div>
         <div id="map"></div>
+        <button type="button" id="headDirBtn" class="head-dir-btn" style="display:none;">車頭在上</button>
         <div id="sheet" class="sheet collapsed">
             <div id="bottomLocBar" class="bottom-loc-bar collapsed">
                 <div id="bottomLocHeader" class="bottom-loc-header">
@@ -633,7 +678,7 @@
         </div>
     </div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script>
         const TDX_TOKEN_URL = "https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token";
         const TDX_BASE_URL = "https://tdx.transportdata.tw/api/basic/v3/Rail/TRA";
@@ -641,10 +686,23 @@
         // 狀態變數
         let map = null;
         let userMarker = null;
-        let accuracyCircle = null;
-        let pathPolyline = null;
+        let stMarker = null;
+        let lastAccuracyM = 0;
         let pathCoords = [];
+        let mapLoaded = false;
+        // 2.5D 視角狀態
+        let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
+        let headingKnown = false;
+        let currentBearing = 0;
+        let currentPitch = 0;
+        let viewSettling = false;
+        let pendingNorthUp = false;
+        let followAnimUntil = 0;
         let watchId = null;
+        let gpsWaitTimer = null;      // 第一筆定位等待計時（顯示秒數/逾時提示）
+        let gpsWaitStartedAt = 0;
+        let gpsHasFirstFix = false;
+        let gpsWatchHighAccuracy = true;
 
         let isAutoFollow = true;
         let isFirstFix = true;
@@ -705,6 +763,7 @@
         const errorMsg = document.getElementById('errorMsg');
         const mapEl = document.getElementById('map');
         const mapPlaceholder = document.getElementById('mapPlaceholder');
+        const headDirBtn = document.getElementById('headDirBtn');
 
         // 上方控制面板收合/展開
         const topCollapseBtn = document.getElementById('topCollapseBtn');
@@ -714,7 +773,10 @@
                 const isCollapsed = controlPanelEl.classList.toggle('collapsed');
                 topCollapseBtn.textContent = isCollapsed ? '展開 ▼' : '收合 ▲';
                 if (map) {
-                    setTimeout(() => map.invalidateSize(), 60);
+                    setTimeout(() => {
+                        map.resize();
+                        if (isAutoFollow) viewSettling = true;
+                    }, 60);
                 }
             });
         }
@@ -761,11 +823,98 @@
             return shortType ? `${trainNo}次（${shortType})` : `${trainNo}次`;
         }
 
-        function updateMapTrainTag(labelText, isLate = false) {
+        /* MAP-VIEW-START */
+        const MapView = (() => {
+            function normalizeDeg(deg) { return ((deg % 360) + 360) % 360; }
+            // 由 from 到 to 的最短角度差（-180 ~ 180）
+            function shortestDelta(from, to) {
+                return ((normalizeDeg(to) - normalizeDeg(from) + 540) % 360) - 180;
+            }
+            // 車頭在上：bearing = 行進方向；車頭在下：bearing = 行進方向 + 180
+            function bearingForMode(headingDeg, mode) {
+                return normalizeDeg(headingDeg + (mode === 'down' ? 180 : 0));
+            }
+            // 地圖標籤只顯示誤點；null = 不顯示
+            function delayTagText(delayMin) {
+                if (delayMin === null || delayMin === undefined || isNaN(delayMin)) return null;
+                if (delayMin > 0) return `+${delayMin}分`;
+                if (delayMin < 0) return `${delayMin}分`;
+                return '準點';
+            }
+            // bearing 平滑步進：走最短路徑、小角度死區防抖、單步上限防甩動
+            function stepAngle(current, target, factor = 0.07, maxStep = 2.5, deadband = 0.4) {
+                const delta = shortestDelta(current, target);
+                if (Math.abs(delta) <= deadband) return normalizeDeg(target);
+                const step = Math.max(-maxStep, Math.min(maxStep, delta * factor));
+                return normalizeDeg(current + step);
+            }
+            return { normalizeDeg, shortestDelta, bearingForMode, delayTagText, stepAngle };
+        })();
+        /* MAP-VIEW-END */
+
+        // 地圖定位點旁標籤：只顯示誤點（+N分 / 準點 / -N分），null 則隱藏
+        function updateMapTrainTag(delayMin) {
             const tagEl = document.getElementById('gmapTrainTag');
             if (!tagEl) return;
-            tagEl.textContent = labelText;
-            tagEl.classList.toggle('late', Boolean(isLate));
+            const text = MapView.delayTagText(delayMin);
+            if (text === null) {
+                tagEl.style.display = 'none';
+                tagEl.textContent = '';
+                tagEl.classList.remove('late');
+                return;
+            }
+            tagEl.textContent = text;
+            tagEl.style.display = 'block';
+            tagEl.classList.toggle('late', delayMin > 0);
+        }
+
+        function desiredMapBearing() {
+            return headingKnown ? MapView.bearingForMode(currentHeading, headMode) : 0;
+        }
+        function followPaddingTop() {
+            return Math.round(((mapEl && mapEl.clientHeight) || 600) * 0.35);
+        }
+        function updateHeadDirButtonUI() {
+            headDirBtn.textContent = headMode === 'down' ? '車頭在下' : '車頭在上';
+        }
+        updateHeadDirButtonUI();
+        headDirBtn.addEventListener('click', () => {
+            headMode = headMode === 'down' ? 'up' : 'down';
+            localStorage.setItem('train_head_direction', headMode);
+            updateHeadDirButtonUI();
+            if (map && isAutoFollow) viewSettling = true;
+        });
+
+        // 精度圈（GeoJSON 多邊形，pitch/bearing 下正確貼地）
+        function circlePolygonCoords(lat, lng, radiusM) {
+            const coords = [];
+            const latRad = lat * Math.PI / 180;
+            for (let i = 0; i <= 64; i++) {
+                const ang = i / 64 * Math.PI * 2;
+                const dLat = radiusM * Math.cos(ang) / 111320;
+                const dLng = radiusM * Math.sin(ang) / (111320 * Math.cos(latRad));
+                coords.push([lng + dLng, lat + dLat]);
+            }
+            return coords;
+        }
+        function updateAccuracyGeoJSON() {
+            if (!map || !mapLoaded || currentLat === null) return;
+            const src = map.getSource('accuracy');
+            if (!src) return;
+            src.setData({
+                type: 'Feature',
+                geometry: { type: 'Polygon', coordinates: [circlePolygonCoords(currentLat, currentLng, Math.max(lastAccuracyM, 1))] }
+            });
+        }
+        function updatePathGeoJSON() {
+            if (!map || !mapLoaded) return;
+            const src = map.getSource('path');
+            if (!src) return;
+            const coords = pathCoords.map(pt => [pt[1], pt[0]]);
+            src.setData({
+                type: 'Feature',
+                geometry: { type: 'LineString', coordinates: coords.length >= 2 ? coords : (coords.length === 1 ? [coords[0], coords[0]] : []) }
+            });
         }
 
         apiToggleBtn.addEventListener('click', () => {
@@ -837,14 +986,33 @@
         followBtn.addEventListener('click', () => {
             isAutoFollow = !isAutoFollow;
             updateFollowButtonUI();
-            if (isAutoFollow && map && currentLat !== null) {
-                map.panTo([currentLat, currentLng]);
-            }
+            // 開：renderLoop 動畫進 2.5D 跟隨；關：動畫回正北平面
+            if (map) viewSettling = true;
         });
 
         function updateFollowButtonUI() {
             followBtn.textContent = isAutoFollow ? '視角鎖定：開' : '視角鎖定：關';
             followBtn.classList.toggle('locked', isAutoFollow);
+        }
+
+        // 第一筆定位等待提示：顯示已等待秒數，太久給明確原因與下一步，不無限卡住
+        function startGpsWaitTimer() {
+            stopGpsWaitTimer();
+            gpsWaitStartedAt = Date.now();
+            gpsWaitTimer = setInterval(() => {
+                if (gpsHasFirstFix) { stopGpsWaitTimer(); return; }
+                const sec = Math.floor((Date.now() - gpsWaitStartedAt) / 1000);
+                regionDisplay.textContent = `正在連線 GPS 衛星...（已等待 ${sec} 秒）`;
+                if (sec === 15) {
+                    showError('定位等待較久：請確認已允許瀏覽器存取位置，並移至窗邊或戶外；若是以本機檔案開啟，建議改用 APK 版。');
+                }
+            }, 1000);
+        }
+        function stopGpsWaitTimer() {
+            if (gpsWaitTimer !== null) {
+                clearInterval(gpsWaitTimer);
+                gpsWaitTimer = null;
+            }
         }
 
         locateBtn.addEventListener('click', async () => {
@@ -871,24 +1039,53 @@
                 syncTdxLiveBoard(false);
             }
 
-            if (watchId !== null) {
+            if (watchId !== null && gpsHasFirstFix) {
                 if (map && currentLat !== null) {
-                    map.setView([currentLat, currentLng], 16);
+                    followAnimUntil = Date.now() + 700;
+                    currentPitch = 55;
+                    currentBearing = desiredMapBearing();
+                    map.easeTo({
+                        center: [currentLng, currentLat],
+                        zoom: 15,
+                        pitch: 55,
+                        bearing: currentBearing,
+                        padding: { top: followPaddingTop(), bottom: 0, left: 0, right: 0 },
+                        duration: 650
+                    });
                     fetchTaiwanRegion(currentLat, currentLng);
                     matchTraTrain(currentLat, currentLng, true);
                 }
                 return;
             }
+            // 尚未拿到第一筆定位就再按：重啟定位（舊版會直接 return，按鈕像死掉）
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+
+            // 以本機檔案（content:// / file://）開啟時，瀏覽器常不跳定位授權或直接卡住
+            const proto = location.protocol;
+            if (proto === 'content:' || proto === 'file:' || !window.isSecureContext) {
+                showError('目前是以本機檔案方式開啟，瀏覽器可能不給定位權限。若一直抓不到位置，請改用 APK 版或以 https 網址開啟。');
+            }
 
             regionDisplay.textContent = '正在連線 GPS 衛星...';
+            startGpsWaitTimer();
 
+            // 先用網路/快取位置快速拿第一筆（室內也較容易成功），再以高精度持續追蹤
+            navigator.geolocation.getCurrentPosition(
+                onPositionUpdate,
+                () => {},
+                { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 }
+            );
+            gpsWatchHighAccuracy = true;
             watchId = navigator.geolocation.watchPosition(
                 onPositionUpdate,
                 onPositionError,
                 {
                     enableHighAccuracy: true,
-                    timeout: 15000,
-                    maximumAge: 0
+                    timeout: 20000,
+                    maximumAge: 5000
                 }
             );
         });
@@ -1109,6 +1306,12 @@
         }
 
         function onPositionUpdate(pos) {
+            if (!gpsHasFirstFix) {
+                gpsHasFirstFix = true;
+                stopGpsWaitTimer();
+                statusBadge.classList.add('active');
+                statusText.textContent = '即時追蹤中';
+            }
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
             const accuracy = Math.round(pos.coords.accuracy);
@@ -1126,68 +1329,107 @@
             if (!map) {
                 mapPlaceholder.style.display = 'none';
                 mapEl.style.display = 'block';
+                headDirBtn.style.display = 'block';
+                updateHeadDirButtonUI();
 
                 currentLat = lat;
                 currentLng = lng;
                 targetLat = lat;
                 targetLng = lng;
+                lastAccuracyM = accuracy;
+                pathCoords.push([lat, lng]);
 
-                map = L.map('map', { zoomControl: false }).setView([lat, lng], 16);
-                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                    maxZoom: 19,
-                    attribution: '&copy; OpenStreetMap'
-                }).addTo(map);
+                currentPitch = isAutoFollow ? 55 : 0;
+                currentBearing = isAutoFollow ? desiredMapBearing() : 0;
+                map = new maplibregl.Map({
+                    container: 'map',
+                    style: {
+                        version: 8,
+                        sources: {
+                            osm: {
+                                type: 'raster',
+                                tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+                                tileSize: 256,
+                                maxzoom: 19,
+                                attribution: '&copy; OpenStreetMap contributors'
+                            }
+                        },
+                        layers: [{ id: 'osm', type: 'raster', source: 'osm' }]
+                    },
+                    center: [lng, lat],
+                    zoom: 15,
+                    pitch: currentPitch,
+                    bearing: currentBearing,
+                    maxPitch: 65,
+                    attributionControl: false,
+                    padding: { top: isAutoFollow ? followPaddingTop() : 0, bottom: 0, left: 0, right: 0 }
+                });
+                map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
 
                 map.on('dragstart', () => {
-                    isAutoFollow = false;
-                    updateFollowButtonUI();
+                    if (isAutoFollow) {
+                        isAutoFollow = false;
+                        updateFollowButtonUI();
+                        pendingNorthUp = true;
+                    }
+                });
+                map.on('dragend', () => {
+                    if (pendingNorthUp) {
+                        pendingNorthUp = false;
+                        viewSettling = true;
+                    }
                 });
 
-                const markerIcon = L.divIcon({
-                    className: '',
-                    html: `
-                        <div class="gmap-marker-wrap">
-                            <div class="gmap-rotator" id="gmapRotator">
-                                <div class="gmap-beam"></div>
-                                <div class="gmap-arrow-tip"></div>
-                            </div>
-                            <div class="gmap-dot"></div>
-                            <div class="gmap-train-tag" id="gmapTrainTag">比對班次中...</div>
+                const markerEl = document.createElement('div');
+                markerEl.innerHTML = `
+                    <div class="gmap-marker-wrap">
+                        <div class="gmap-rotator" id="gmapRotator">
+                            <div class="gmap-beam"></div>
+                            <div class="gmap-arrow-tip"></div>
                         </div>
-                    `,
-                    iconSize: [140, 120],
-                    iconAnchor: [70, 30]
+                        <div class="gmap-dot"></div>
+                        <div class="gmap-train-tag" id="gmapTrainTag" style="display:none;"></div>
+                    </div>
+                `;
+                userMarker = new maplibregl.Marker({ element: markerEl, anchor: 'center', offset: [0, 30] })
+                    .setLngLat([lng, lat])
+                    .addTo(map);
+
+                map.on('load', () => {
+                    mapLoaded = true;
+                    map.addSource('accuracy', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[]] } } });
+                    map.addLayer({
+                        id: 'accuracy-fill', type: 'fill', source: 'accuracy',
+                        paint: { 'fill-color': '#3b82f6', 'fill-opacity': 0.12 }
+                    });
+                    map.addLayer({
+                        id: 'accuracy-line', type: 'line', source: 'accuracy',
+                        paint: { 'line-color': '#2563eb', 'line-width': 1 }
+                    });
+                    map.addSource('path', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } } });
+                    map.addLayer({
+                        id: 'path-line', type: 'line', source: 'path',
+                        layout: { 'line-join': 'round', 'line-cap': 'round' },
+                        paint: { 'line-color': '#2563eb', 'line-width': 4, 'line-opacity': 0.75 }
+                    });
+                    updateAccuracyGeoJSON();
+                    updatePathGeoJSON();
                 });
-
-                userMarker = L.marker([lat, lng], { icon: markerIcon }).addTo(map);
-                accuracyCircle = L.circle([lat, lng], {
-                    radius: accuracy,
-                    color: '#2563eb',
-                    fillColor: '#3b82f6',
-                    fillOpacity: 0.12,
-                    weight: 1
-                }).addTo(map);
-
-                pathCoords.push([lat, lng]);
-                pathPolyline = L.polyline(pathCoords, {
-                    color: '#2563eb',
-                    weight: 4,
-                    opacity: 0.75
-                }).addTo(map);
 
                 recentMovePoints.push({ lat, lng, time: now });
                 requestAnimationFrame(renderLoop);
             } else {
                 targetLat = lat;
                 targetLng = lng;
-                accuracyCircle.setRadius(accuracy);
+                lastAccuracyM = accuracy;
+                updateAccuracyGeoJSON();
 
                 const lastPt = pathCoords[pathCoords.length - 1];
                 const stepDist = getDistanceMeters(lastPt[0], lastPt[1], lat, lng);
 
                 if (stepDist > 2) {
                     pathCoords.push([lat, lng]);
-                    pathPolyline.setLatLngs(pathCoords);
+                    updatePathGeoJSON();
                 }
 
                 const anchorPt = recentMovePoints[0];
@@ -1205,6 +1447,7 @@
                     if (computedBearing !== null) {
                         if (!isMoving) currentHeading = computedBearing;
                         targetHeading = computedBearing;
+                        headingKnown = true;
                         isMoving = true;
                         lastMoveTimestamp = now;
                     }
@@ -1976,7 +2219,7 @@
 
             if (traTimetables.length === 0) {
                 const hasCreds = tdxClientIdInput.value.trim() && tdxClientSecretInput.value.trim();
-                updateMapTrainTag(hasCreds ? (isTdxSyncing ? "同步班次中..." : "待同步 TDX") : "待輸入 TDX 金鑰", false);
+                updateMapTrainTag(null);
                 trainNoDisplay.textContent = hasCreds
                     ? (isTdxSyncing ? "正在同步 TDX 時刻表..." : "尚未同步 TDX 時刻表")
                     : "請先輸入 TDX 金鑰";
@@ -2023,7 +2266,7 @@
 
             if (result.mode === 'waiting') {
                 const stName = result.waitingStation ? result.waitingStation.name : '';
-                updateMapTrainTag('等待下一班', false);
+                updateMapTrainTag(null);
                 trainNoDisplay.textContent = `等待下一班${stName ? `（${stName}站）` : ''}`;
                 trainStatusBadge.style.display = "none";
                 const prev = result.lastUnlockedTrainNo ? `已自動解除 ${result.lastUnlockedTrainNo} 次鎖定。` : '';
@@ -2033,10 +2276,8 @@
             }
 
             if (display) {
-                const delayShort = display.effectiveDelay > 0
-                    ? ` +${display.effectiveDelay}分`
-                    : (display.effectiveDelay < 0 ? ` ${display.effectiveDelay}分` : "");
-                updateMapTrainTag(`${formatShortTrainLabel(display.trainType, display.trainNo)}${delayShort}`, display.effectiveDelay > 0);
+                // 地圖標籤只顯示誤點，且僅鎖定後顯示；偵測中隱藏
+                updateMapTrainTag(result.mode === 'locked' ? display.effectiveDelay : null);
                 trainNoDisplay.textContent = `${formatShortTrainLabel(display.trainType, display.trainNo)}（往${display.destName}）`;
                 trainStatusBadge.style.display = "inline-block";
                 if (display.effectiveDelay > 0) {
@@ -2059,7 +2300,7 @@
                 }
                 trainSubDisplay.innerHTML = subHtml;
             } else {
-                updateMapTrainTag("無吻合班次", false);
+                updateMapTrainTag(null);
                 trainNoDisplay.textContent = "目前時段無吻合班次";
                 trainStatusBadge.style.display = "none";
                 const stName = nearestList[0] ? `${nearestList[0].name} 附近` : "目前位置";
@@ -2070,7 +2311,7 @@
         // ==========================================
         // 附近車站 / 站內看板 / 附近列車（整合自 tra-nearby）
         // ==========================================
-        let sheetTab = 'stations', searchQ = '', selStation = null, stMarker = null;
+        let sheetTab = 'stations', searchQ = '', selStation = null;
         let traLiveList = [], boardCache = {}, nearestSix = [];
         const sheetEl = document.getElementById('sheet');
         const sheetBody = document.getElementById('sheetBody');
@@ -2182,11 +2423,33 @@
             fetchBoard(st.id, userPick);
             if (userPick) {
                 if (map) {
-                    if (stMarker) map.removeLayer(stMarker);
-                    stMarker = L.circleMarker([st.lat, st.lng], { radius: 9, color: '#dc2626', weight: 3, fillOpacity: 0.2 }).addTo(map).bindTooltip(st.name, { permanent: true, direction: 'top' });
+                    if (stMarker) stMarker.remove();
+                    const stEl = document.createElement('div');
+                    stEl.className = 'station-marker';
+                    const stLabel = document.createElement('div');
+                    stLabel.className = 'station-marker-label';
+                    stLabel.textContent = st.name;
+                    const stDot = document.createElement('div');
+                    stDot.className = 'station-marker-dot';
+                    stEl.appendChild(stLabel);
+                    stEl.appendChild(stDot);
+                    stMarker = new maplibregl.Marker({ element: stEl, anchor: 'center', offset: [0, -12] })
+                        .setLngLat([st.lng, st.lat])
+                        .addTo(map);
                     isAutoFollow = false;
                     updateFollowButtonUI();
-                    map.setView([st.lat, st.lng], 15);
+                    viewSettling = false;
+                    followAnimUntil = Date.now() + 700;
+                    currentPitch = 0;
+                    currentBearing = 0;
+                    map.easeTo({
+                        center: [st.lng, st.lat],
+                        zoom: 14,
+                        pitch: 0,
+                        bearing: 0,
+                        padding: { top: 0, bottom: 0, left: 0, right: 0 },
+                        duration: 650
+                    });
                 }
                 setTab('board');
             } else {
@@ -2211,11 +2474,8 @@
                 if (Math.abs(diffLat) > 0.0000001 || Math.abs(diffLng) > 0.0000001) {
                     currentLat += diffLat * 0.15;
                     currentLng += diffLng * 0.15;
-                    userMarker.setLatLng([currentLat, currentLng]);
-                    accuracyCircle.setLatLng([currentLat, currentLng]);
-                    if (isAutoFollow && map) {
-                        map.panTo([currentLat, currentLng], { animate: false });
-                    }
+                    userMarker.setLngLat([currentLng, currentLat]);
+                    updateAccuracyGeoJSON();
                 }
             }
 
@@ -2226,25 +2486,61 @@
                 }
             }
 
-            const rotator = document.getElementById('gmapRotator');
             if (isMoving) {
-                let delta = ((targetHeading - currentHeading + 540) % 360) - 180;
-                currentHeading = (currentHeading + delta * 0.2 + 360) % 360;
-
-                if (rotator) {
-                    rotator.classList.add('visible');
-                    rotator.style.transform = `rotate(${currentHeading}deg)`;
-                }
-
+                const delta = MapView.shortestDelta(currentHeading, targetHeading);
+                currentHeading = MapView.normalizeDeg(currentHeading + delta * 0.2);
                 const rounded = Math.round(currentHeading) % 360;
                 headingDisplay.textContent = `朝向：${headingToCardinal(rounded)} ${rounded}°`;
                 headingDisplay.classList.add('moving');
             } else {
-                if (rotator) {
-                    rotator.classList.remove('visible');
-                }
                 headingDisplay.textContent = '移動方向：靜止中';
                 headingDisplay.classList.remove('moving');
+            }
+
+            // 2.5D 跟隨 / 回正北動畫（pitch、bearing、padding 平滑過渡）
+            if (map && Date.now() >= followAnimUntil) {
+                const targetPitch = isAutoFollow ? 55 : 0;
+                const targetBearing = isAutoFollow ? desiredMapBearing() : 0;
+                const pitchDiff = targetPitch - currentPitch;
+                const bearingDelta = MapView.shortestDelta(currentBearing, targetBearing);
+                const needsView = isAutoFollow || viewSettling ||
+                    Math.abs(pitchDiff) > 0.05 || Math.abs(bearingDelta) > 0.4;
+                const userGesturing = (map.isZooming && map.isZooming()) ||
+                    (map.isRotating && map.isRotating());
+                if (needsView && !userGesturing) {
+                    currentPitch += pitchDiff * 0.08;
+                    if (Math.abs(targetPitch - currentPitch) < 0.05) currentPitch = targetPitch;
+                    currentBearing = MapView.stepAngle(currentBearing, targetBearing);
+                    if (!isAutoFollow && currentPitch === 0 &&
+                        Math.abs(MapView.shortestDelta(currentBearing, 0)) <= 0.4) {
+                        currentBearing = 0;
+                        viewSettling = false;
+                    }
+                    const opts = {
+                        pitch: currentPitch,
+                        bearing: currentBearing,
+                        padding: {
+                            top: Math.round(followPaddingTop() * (currentPitch / 55)),
+                            bottom: 0, left: 0, right: 0
+                        }
+                    };
+                    if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
+                    map.jumpTo(opts);
+                } else if (!isAutoFollow && !viewSettling) {
+                    // 自由操作時同步狀態，讓箭頭方向與實際地圖 bearing 一致
+                    if (map.getBearing) currentBearing = MapView.normalizeDeg(map.getBearing());
+                    if (map.getPitch) currentPitch = map.getPitch();
+                }
+            }
+
+            const rotator = document.getElementById('gmapRotator');
+            if (rotator) {
+                rotator.classList.toggle('visible', isMoving);
+                if (headingKnown) {
+                    const mapBearing = (map && map.getBearing) ? map.getBearing() : currentBearing;
+                    rotator.style.transform =
+                        `rotate(${MapView.normalizeDeg(currentHeading - mapBearing)}deg)`;
+                }
             }
 
             requestAnimationFrame(renderLoop);
@@ -2261,9 +2557,35 @@
         }
 
         function onPositionError(err) {
-            statusBadge.classList.remove('active');
-            statusText.textContent = '訊號中斷';
-            showError(err.code === 1 ? '請允許存取位置權限。' : 'GPS 訊號微弱，請移至窗邊或戶外再試。');
+            if (err.code === 1) {
+                // 權限被拒：清掉 watch，讓使用者允許權限後能再按「現在位置」重試
+                if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+                stopGpsWaitTimer();
+                statusBadge.classList.remove('active');
+                statusText.textContent = '待機中';
+                regionDisplay.textContent = '尚未定位';
+                showError('定位權限被拒絕：請在瀏覽器/系統設定允許存取位置後，再按一次「現在位置」。若是以本機檔案開啟且沒有跳出授權視窗，請改用 APK 版。');
+                return;
+            }
+            if (!gpsHasFirstFix && gpsWatchHighAccuracy) {
+                // 高精度抓不到（常見於室內）：降級改用網路定位繼續嘗試，不卡死
+                gpsWatchHighAccuracy = false;
+                if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+                watchId = navigator.geolocation.watchPosition(
+                    onPositionUpdate,
+                    onPositionError,
+                    { enableHighAccuracy: false, timeout: 20000, maximumAge: 30000 }
+                );
+                showError('GPS 衛星訊號微弱，已改用網路定位繼續嘗試；移至窗邊或戶外會更快。');
+                return;
+            }
+            if (!gpsHasFirstFix) {
+                statusBadge.classList.remove('active');
+                statusText.textContent = '訊號中斷';
+                showError('目前抓不到位置：請確認定位功能已開啟、已允許存取位置，並移至窗邊或戶外後再按「現在位置」。');
+            }
+            // 已有定位時短暫訊號中斷不切換狀態，等下一筆 GPS 自動恢復
         }
 
         function showError(msg) {
