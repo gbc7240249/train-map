@@ -383,6 +383,7 @@
             position: relative;
             background-color: #e2e8f0;
         }
+        #map-container, #map-container * { touch-action: none; }
         #map {
             width: 100%;
             height: 100%;
@@ -509,6 +510,24 @@
             cursor: pointer;
             white-space: nowrap;
         }
+        .locate-fab {
+            position: absolute;
+            right: 12px;
+            bottom: 116px;
+            z-index: 1000;
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            border: 1px solid #bfdbfe;
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.3);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+        .locate-fab:active { background: #dbeafe; }
         .map-float-btn.on {
             background: #2563eb;
             border-color: #2563eb;
@@ -653,7 +672,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223k</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223l</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -764,7 +783,16 @@
             <button type="button" id="flatHeadingBtn" class="map-float-btn">朝向：朝北</button>
             <button type="button" id="headDirBtn" class="map-float-btn" style="display:none;">車頭在上</button>
             <button type="button" id="trainToggleBtn" class="map-float-btn on">列車：開</button>
+            <button type="button" id="zoomInBtn" class="map-float-btn">＋ 放大</button>
+            <button type="button" id="zoomOutBtn" class="map-float-btn">－ 縮小</button>
         </div>
+        <button type="button" id="locateFabBtn" class="locate-fab" aria-label="現在位置" title="現在位置">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="7"></circle>
+                <circle cx="12" cy="12" r="2.5" fill="#2563eb" stroke="none"></circle>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+            </svg>
+        </button>
         <div id="sheet" class="sheet collapsed">
             <div id="bottomLocBar" class="bottom-loc-bar collapsed">
                 <div id="bottomLocHeader" class="bottom-loc-header">
@@ -1100,6 +1128,14 @@
             localStorage.setItem('train_display', showTrain ? 'on' : 'off');
             updateTrainToggleUI();
         });
+        document.getElementById('zoomInBtn').addEventListener('click', () => {
+            if (map) map.easeTo({ zoom: Math.min(19, map.getZoom() + 1), duration: 300 });
+        });
+        document.getElementById('zoomOutBtn').addEventListener('click', () => {
+            if (map) map.easeTo({ zoom: Math.max(3, map.getZoom() - 1), duration: 300 });
+        });
+        // 右下角定位圖示：與「現在位置」同功能
+        document.getElementById('locateFabBtn').addEventListener('click', () => locateBtn.click());
 
         // 精度圈（GeoJSON 多邊形，pitch/bearing 下正確貼地）
         function circlePolygonCoords(lat, lng, radiusM) {
