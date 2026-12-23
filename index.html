@@ -520,10 +520,10 @@
             position: absolute;
             left: 50%;
             top: 30px;
-            width: 23px;
-            height: 37px;
-            margin-left: -11.5px;
-            margin-top: -18.5px;
+            width: 30px;
+            height: 214px;
+            margin-left: -15px;
+            margin-top: -107px;
             pointer-events: none;
             z-index: 1;
             will-change: transform;
@@ -536,10 +536,10 @@
         }
         /* 俯視車頂繪製（車頭朝上），平面與 2.5D 共用 */
         .sim-train svg.train-flat {
-            width: 23px;
-            height: 37px;
-            margin-left: -11.5px;
-            margin-top: -18.5px;
+            width: 30px;
+            height: 214px;
+            margin-left: -15px;
+            margin-top: -107px;
         }
         /* 顯示列車時：定位點縮小置於車身中央，誤點標籤移到車身右側不被遮住 */
         .gmap-marker-wrap.train-on .gmap-dot {
@@ -551,7 +551,7 @@
             z-index: 4;
         }
         .gmap-marker-wrap.train-on .gmap-train-tag {
-            left: calc(50% + 14px);
+            left: calc(50% + 20px);
             top: 30px;
             transform: translateY(-50%);
         }
@@ -648,7 +648,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223e</span></h1>
+        <h1>TDX 台鐵即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1223f</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -986,9 +986,10 @@
             return MapView.bearingForMode(currentHeading, headMode);
         }
         function flatDesiredBearing() {
-            if (flatHeadingMode === 'south') return 180;
-            if (flatHeadingMode === 'actual') return currentHeading;
-            return 0;
+            // 以手機螢幕為主：朝北=車頭箭頭朝螢幕上方，朝南=箭頭朝螢幕下方，依實際=恢復地理正北朝上
+            if (flatHeadingMode === 'south') return MapView.normalizeDeg(currentHeading + 180);
+            if (flatHeadingMode === 'actual') return 0;
+            return currentHeading;
         }
         function updateFlatHeadingButtonUI() {
             if (!flatHeadingBtn) return;
@@ -1216,7 +1217,7 @@
                 if (map && currentLat !== null) {
                     manualBearingOverride = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = is25D ? 55 : 0;
+                    currentPitch = is25D ? 63 : 0;
                     currentBearing = is25D ? desiredMapBearing() : flatDesiredBearing();
                     map.easeTo({
                         center: [currentLng, currentLat],
@@ -1536,7 +1537,7 @@
                     zoom: 15,
                     pitch: currentPitch,
                     bearing: currentBearing,
-                    maxPitch: 65,
+                    maxPitch: 70,
                     attributionControl: false,
                     padding: { top: 0, bottom: 0, left: 0, right: 0 }
                 });
@@ -1626,16 +1627,26 @@
                             <div class="gmap-arrow-tip"></div>
                         </div>
                         <div class="sim-train" id="simTrain" aria-hidden="true">
-                            <svg class="train-flat" id="trainFlat" viewBox="0 0 56 93" xmlns="http://www.w3.org/2000/svg">
-                                <!-- 平面俯視列車一節（車頭朝上）：車頂為主，單色系 -->
-                                <ellipse cx="28" cy="88" rx="17" ry="4" fill="rgba(15,23,42,0.22)"/>
-                                <path d="M14 78 L14 20 Q14 8 28 8 Q42 8 42 20 L42 78 Q42 85 35 85 L21 85 Q14 85 14 78 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
-                                <path d="M18 20 L38 20 L35 27 L21 27 Z" fill="#2e3a47"/>
-                                <rect x="16" y="30" width="3" height="48" fill="#5b7fa6"/>
-                                <rect x="37" y="30" width="3" height="48" fill="#5b7fa6"/>
-                                <rect x="21" y="36" width="14" height="18" rx="2" fill="#c3ccd6"/>
-                                <path d="M28 62 L22 70 M28 62 L34 70 M22 70 L34 70" stroke="#64798e" stroke-width="1.4" fill="none"/>
-                                <rect x="21" y="78" width="14" height="4" rx="2" fill="#2e3a47"/>
+                            <svg class="train-flat" id="trainFlat" viewBox="0 0 30 214" xmlns="http://www.w3.org/2000/svg">
+                                <!-- 俯視列車四節（車頭朝上，車頭箭頭在最前方） -->
+                                <path d="M15 0 L23 12 L18 12 L18 15 L12 15 L12 12 L7 12 Z" fill="#2563eb"/>
+                                <path d="M4 56 L4 24 Q4 16 15 16 Q26 16 26 24 L26 56 Q26 62 20 62 L10 62 Q4 62 4 56 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
+                                <path d="M7 23 L23 23 L21 28 L9 28 Z" fill="#2e3a47"/>
+                                <rect x="5.5" y="30" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="22.5" y="30" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="10" y="34" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                <path d="M4 106 L4 74 Q4 66 15 66 Q26 66 26 74 L26 106 Q26 112 20 112 L10 112 Q4 112 4 106 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
+                                <rect x="5.5" y="80" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="22.5" y="80" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="10" y="84" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                <path d="M4 156 L4 124 Q4 116 15 116 Q26 116 26 124 L26 156 Q26 162 20 162 L10 162 Q4 162 4 156 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
+                                <rect x="5.5" y="130" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="22.5" y="130" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="10" y="134" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                <path d="M4 206 L4 174 Q4 166 15 166 Q26 166 26 174 L26 206 Q26 212 20 212 L10 212 Q4 212 4 206 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
+                                <rect x="5.5" y="180" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="22.5" y="180" width="2" height="26" fill="#5b7fa6"/>
+                                <rect x="10" y="184" width="10" height="12" rx="2" fill="#c3ccd6"/>
                             </svg>
                         </div>
                         <div class="gmap-dot"></div>
@@ -2693,7 +2704,7 @@
                     updateFollowButtonUI();
                     viewSettling = false;
                     followAnimUntil = Date.now() + 700;
-                    currentPitch = is25D ? 55 : 0;
+                    currentPitch = is25D ? 63 : 0;
                     currentBearing = is25D ? currentBearing : flatDesiredBearing();
                     map.easeTo({
                         center: [st.lng, st.lat],
@@ -2754,7 +2765,7 @@
             // 鎖定時定位點在畫面正中心（padding 0）；手動旋轉後 bearing 保持使用者角度。
             if (map && Date.now() >= followAnimUntil && !isUserInteracting() && dragUnlockTimer === null) {
                 if (isAutoFollow || viewSettling) {
-                    const targetPitch = is25D ? 55 : 0;
+                    const targetPitch = is25D ? 63 : 0;
                     const targetBearing = manualBearingOverride
                         ? currentBearing
                         : (is25D ? desiredMapBearing() : flatDesiredBearing());
@@ -2793,7 +2804,7 @@
             const screenAngle = MapView.normalizeDeg(currentHeading - mapBearingNow);
             const rotator = document.getElementById('gmapRotator');
             if (rotator) {
-                rotator.classList.toggle('visible', isMoving && !showTrain);
+                rotator.classList.toggle('visible', headingKnown);
                 if (headingKnown) {
                     rotator.style.transform = `rotate(${screenAngle}deg)`;
                 }
