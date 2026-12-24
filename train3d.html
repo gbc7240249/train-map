@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EMU3000 3D 模型預覽</title>
+<style>body{margin:0;font-family:sans-serif;background:#dfe9f2}canvas{display:block}
+#bar{position:fixed;top:0;left:0;right:0;padding:10px;background:rgba(15,23,42,.85);color:#fff;font-size:15px}
+button{margin-left:8px;padding:6px 14px;border-radius:8px;border:0;background:#2563eb;color:#fff}</style></head>
+<body><div id="bar">EMU3000 3D 預覽（拖曳旋轉、雙指縮放）<button onclick="auto=!auto">自動旋轉</button></div>
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+<script>
+let auto=true;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xdfe9f2);
+scene.fog=new THREE.Fog(0xdfe9f2,120,320);
+const camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,1000);
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8899aa,1.1));
+const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(40,70,30); sun.castShadow=true; scene.add(sun);
+// 地面與軌道
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({color:0x9db38a}));
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+const ballast=new THREE.Mesh(new THREE.BoxGeometry(6,.3,240),new THREE.MeshStandardMaterial({color:0x8a8a8a}));
+ballast.position.y=.15; ballast.receiveShadow=true; scene.add(ballast);
+[-0.75,0.75].forEach(x=>{const rail=new THREE.Mesh(new THREE.BoxGeometry(.12,.18,240),
+ new THREE.MeshStandardMaterial({color:0xcccccc,metalness:.9,roughness:.3}));
+ rail.position.set(x,.4,0); scene.add(rail);});
+for(let z=-115;z<120;z+=2){const tie=new THREE.Mesh(new THREE.BoxGeometry(2.6,.12,.6),
+ new THREE.MeshStandardMaterial({color:0x5b4632})); tie.position.set(0,.32,z); scene.add(tie);}
+// 列車
+const train=new THREE.Group();
+const white=new THREE.MeshStandardMaterial({color:0xf4f6f8,roughness:.35,metalness:.15});
+const dark=new THREE.MeshStandardMaterial({color:0x1f2937,roughness:.4});
+const glass=new THREE.MeshStandardMaterial({color:0x10202e,roughness:.15,metalness:.4});
+const red=new THREE.MeshStandardMaterial({color:0xc8102e,roughness:.4});
+function car(z,head){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.BoxGeometry(2.9,3.1,20),white);
+ body.position.y=2.35; body.castShadow=true; g.add(body);
+ const roof=new THREE.Mesh(new THREE.BoxGeometry(2.5,.5,19),new THREE.MeshStandardMaterial({color:0xd7dde3}));
+ roof.position.y=4.1; g.add(roof);
+ const win=new THREE.Mesh(new THREE.BoxGeometry(2.94,1.0,18.6),glass);
+ win.position.y=3.0; g.add(win);
+ const stripe=new THREE.Mesh(new THREE.BoxGeometry(2.94,.45,19.8),red);
+ stripe.position.y=1.55; g.add(stripe);
+ const skirt=new THREE.Mesh(new THREE.BoxGeometry(2.7,.8,19.6),dark);
+ skirt.position.y=.75; g.add(skirt);
+ [-7.5,7.5].forEach(dz=>{const bogie=new THREE.Mesh(new THREE.BoxGeometry(2.2,.7,3.4),dark);
+  bogie.position.set(0,.45,dz); g.add(bogie);});
+ if(head){
+  const nose=new THREE.Mesh(new THREE.CylinderGeometry(1.45,1.45,3.1,24,1,false,0,Math.PI),white);
+  nose.rotation.z=0; nose.position.set(0,2.35,10); nose.castShadow=true; g.add(nose);
+  const shield=new THREE.Mesh(new THREE.BoxGeometry(2.3,1.1,.15),glass);
+  shield.position.set(0,3.05,11.15); shield.rotation.x=-.25; g.add(shield);
+  const lightL=new THREE.Mesh(new THREE.BoxGeometry(.5,.25,.1),new THREE.MeshStandardMaterial({color:0xfff2b0,emissive:0xffdf80}));
+  lightL.position.set(-.85,1.9,11.35); g.add(lightL);
+  const lightR=lightL.clone(); lightR.position.x=.85; g.add(lightR);
+ }
+ g.position.z=z; return g;
+}
+train.add(car(32,true)); train.add(car(11,false)); train.add(car(-10,false)); train.add(car(-31,false));
+scene.add(train);
+// 相機控制（簡易拖曳）
+let theta=.7,phi=1.05,radius=85,px=null,py=null;
+function cam(){camera.position.set(radius*Math.sin(phi)*Math.sin(theta),radius*Math.cos(phi),radius*Math.sin(phi)*Math.cos(theta));
+ camera.lookAt(0,2,0);}
+addEventListener('pointerdown',e=>{px=e.clientX;py=e.clientY;auto=false;});
+addEventListener('pointermove',e=>{if(px===null)return;
+ theta-=(e.clientX-px)*.008; phi=Math.max(.25,Math.min(1.45,phi-(e.clientY-py)*.008));
+ px=e.clientX;py=e.clientY;});
+addEventListener('pointerup',()=>px=null);
+addEventListener('wheel',e=>{radius=Math.max(30,Math.min(160,radius+e.deltaY*.05));});
+let pinch=0;
+addEventListener('touchmove',e=>{if(e.touches.length===2){
+ const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+ if(pinch)radius=Math.max(30,Math.min(160,radius-(d-pinch)*.15)); pinch=d;}},{passive:true});
+addEventListener('touchend',()=>pinch=0);
+(function loop(){requestAnimationFrame(loop); if(auto)theta+=.004; cam(); renderer.render(scene,camera);})();
+</script></body></html>
