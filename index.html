@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bx</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224by</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3958,8 +3958,7 @@
                         updateMapTrainTag(fp2.delay, followTrainNo);
                         if (userMarker) userMarker.setLngLat([fp2.lng, fp2.lat]);
                         if (isAutoFollow) { const c = map.getCenter();
-                            if (Math.abs(c.lat-fp2.lat) > 0.00005 || Math.abs(c.lng-fp2.lng) > 0.00005)
-                                map.jumpTo({ center:[fp2.lng, fp2.lat] }); }
+                            map.jumpTo({ center:[c.lng+(fp2.lng-c.lng)*0.2, c.lat+(fp2.lat-c.lat)*0.2] }); }
                     } }
             }
             if (currentLat !== null && targetLat !== null && userMarker) {
