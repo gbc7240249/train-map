@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224er 程式碼註解版
+<!-- 列車即時偵測 v1224es 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224er</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224es</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4172,7 +4172,7 @@
                         const hd = document.getElementById('headingDisplay');
                         if (hd) hd.textContent = label;
                         const sd = document.getElementById('speedDisplay');
-                        if (sd) { const now=Date.now(); if (window.__fpPrev && now>window.__fpPrev.t) { const d=getDistanceMeters(window.__fpPrev.lat,window.__fpPrev.lng,fp.lat,fp.lng); const kmh=d/((now-window.__fpPrev.t)/1000)*3.6; sd.textContent='速度：'+(stopped?0:kmh).toFixed(1)+' km/h'; } window.__fpPrev={lat:fp.lat,lng:fp.lng,t:now}; }
+                        if (sd) { const now=Date.now(); if (window.__fpPrev && now-window.__fpPrev.t>=1000) { const d=getDistanceMeters(window.__fpPrev.lat,window.__fpPrev.lng,fp.lat,fp.lng); const kmh=d/((now-window.__fpPrev.t)/1000)*3.6; sd.textContent='速度：'+(stopped?0:kmh).toFixed(1)+' km/h'; } if(!window.__fpPrev || now-window.__fpPrev.t>=1000) window.__fpPrev={lat:fp.lat,lng:fp.lng,t:now}; }
                         const ll = document.getElementById('latLngDisplay');
                         if (ll) ll.textContent = '座標：' + fp.lat.toFixed(5) + ', ' + fp.lng.toFixed(5);
                         const ns = document.getElementById('nearestStationDisplay');
