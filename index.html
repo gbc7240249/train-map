@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224s</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224t</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2351,6 +2351,8 @@
                 let trains = [];
                 let live = {};            // trainNo -> {delayTime, stationId, stationName}
                 let manualDelayMin = 0;
+                let trackSegs = [];
+                const trackPathCache = new Map();
 
                 let mode = 'detecting';   // detecting | locked | waiting
                 let lockedTrainNo = null;
@@ -2379,6 +2381,7 @@
                     }
                     if (data.trains) trains = data.trains;
                     if (data.live) live = data.live;
+                    if (data.trackSegs && data.trackSegs.length) trackSegs = data.trackSegs;
                 }
                 function setManualDelay(min) { manualDelayMin = Number(min) || 0; }
 
@@ -2395,6 +2398,43 @@
                 }
 
                 // 依時刻+誤點判斷列車目前區間與預期位置
+                function trackExpected(a, b, frac) {
+                    if (!trackSegs.length) return null;
+                    const key = a.lat.toFixed(4)+','+a.lng.toFixed(4)+'>'+b.lat.toFixed(4)+','+b.lng.toFixed(4);
+                    let path = trackPathCache.get(key);
+                    if (!path) {
+                        const pts = [];
+                        for (const seg of trackSegs) for (const pt of seg) {
+                            const ps = pointSegmentKm(pt[0], pt[1], a.lat, a.lng, b.lat, b.lng);
+                            if (ps.distKm < 3 && ps.t > -0.02 && ps.t < 1.02) pts.push({lat:pt[0],lng:pt[1],t:ps.t});
+                        }
+                        if (pts.length < 10) { trackPathCache.set(key, null); return null; }
+                        pts.sort((x,y)=>x.t-y.t);
+                        path = [{lat:a.lat,lng:a.lng}];
+                        for (const pt of pts) {
+                            const last = path[path.length-1];
+                            if (distM(last.lat,last.lng,pt.lat,pt.lng) > 200) path.push(pt);
+                        }
+                        path.push({lat:b.lat,lng:b.lng});
+                        let total = 0; path[0].cum = 0;
+                        for (let i=1;i<path.length;i++){ total += distM(path[i-1].lat,path[i-1].lng,path[i].lat,path[i].lng); path[i].cum = total; }
+                        path.total = total;
+                        if (trackPathCache.size > 300) trackPathCache.clear();
+                        trackPathCache.set(key, path);
+                    }
+                    if (!path) return null;
+                    const target = path.total * frac;
+                    for (let i=1;i<path.length;i++){
+                        if (path[i].cum >= target){
+                            const segLen = path[i].cum - path[i-1].cum || 1;
+                            const f = (target - path[i-1].cum) / segLen;
+                            return { lat: path[i-1].lat + (path[i].lat-path[i-1].lat)*f,
+                                     lng: path[i-1].lng + (path[i].lng-path[i-1].lng)*f,
+                                     trackLenKm: path.total/1000 };
+                        }
+                    }
+                    return { lat:b.lat, lng:b.lng, trackLenKm: path.total/1000 };
+                }
                 function segmentInfo(train, nowMinRaw, delay) {
                     const stops = train.stops;
                     if (!stops || stops.length === 0) return null;
@@ -2450,6 +2490,8 @@
                                         lat: a.lat + (b.lat - a.lat) * info.frac,
                                         lng: a.lng + (b.lng - a.lng) * info.frac
                                     };
+                                    const te = trackExpected(a, b, info.frac);
+                                    if (te) info.expected = te;
                                     info.segLenKm = distM(a.lat, a.lng, b.lat, b.lng) / 1000;
                                     info.segBearing = bearingDeg(a.lat, a.lng, b.lat, b.lng);
                                     info.segAvgSpeedKmh = info.segLenKm / (durMin / 60);
@@ -2965,7 +3007,7 @@
         }
         let engineDataReady = false;
         function syncEngineData() {
-            trainEngine.setData({ stations: traStations, trains: traTimetables, live: traLiveDelays });
+            trainEngine.setData({ stations: traStations, trains: traTimetables, live: traLiveDelays, trackSegs: trackSegments });
             // 資料剛載入完成時清掉先前用不完整資料累積的評分，等同自動重新偵測
             if (!engineDataReady && traTimetables.length && Object.keys(traLiveDelays || {}).length) {
                 engineDataReady = true;
