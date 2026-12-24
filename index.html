@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224aq</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ar</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -900,6 +900,7 @@
             <button type="button" id="flatHeadingBtn" class="map-float-btn">朝向：朝北</button>
             <button type="button" id="headDirBtn" class="map-float-btn" style="display:none;">車頭在上</button>
             <button type="button" id="sideViewBtn" class="map-float-btn" style="display:none;">左側視角</button>
+            <button type="button" id="wideViewBtn" class="map-float-btn" style="display:none;">廣角</button>
             <button type="button" id="trainToggleBtn" class="map-float-btn on">列車：開</button>
         </div>
         <button type="button" id="locateFabBtn" class="locate-fab" aria-label="現在位置" title="現在位置">
@@ -1070,6 +1071,7 @@
         const mapPlaceholder = document.getElementById('mapPlaceholder');
         const headDirBtn = document.getElementById('headDirBtn');
         const sideViewBtn = document.getElementById('sideViewBtn');
+        const wideViewBtn = document.getElementById('wideViewBtn');
         let sideViewMode = null; // null | left | right
         const mapBtnStack = document.getElementById('mapBtnStack');
         const viewModeBtn = document.getElementById('viewModeBtn');
@@ -1191,6 +1193,7 @@
             sideViewBtn.style.display = show ? 'block' : 'none';
             sideViewBtn.textContent = sideViewMode === 'right' ? '右側視角' : '左側視角';
             sideViewBtn.classList.toggle('on', !!sideViewMode);
+            if (wideViewBtn) wideViewBtn.style.display = is25D ? 'block' : 'none';
         }
         function flatDesiredBearing() {
             // 以手機螢幕為主：朝北=車頭箭頭朝螢幕上方，朝南=箭頭朝螢幕下方，依實際=恢復地理正北朝上
@@ -1413,6 +1416,9 @@
                     bearing: desiredMapBearing(), duration: 700 });
                 setTimeout(applyZoomLock, 800);
             }
+        });
+        wideViewBtn.addEventListener('click', () => {
+            if (map) map.easeTo({ center: [currentLng, currentLat], zoom: 16, pitch: 68, duration: 650 });
         });
         headDirBtn.addEventListener('click', () => {
             if (!is25D) return;
