@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224ds 程式碼註解版
+<!-- 列車即時偵測 v1224dt 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ds</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dt</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2515,6 +2515,31 @@
                         this.headLight.position.set(0, 2.2, 43);
                         this.headLight.target.position.set(0, 0, 120);
                         train.add(this.headLight); train.add(this.headLight.target);
+                        /* LAMP-START */
+                        // 夜間車燈：左右各一道短光束（約 45m）＋燈口光暈
+                        const lampTex = draw => { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')); return new THREE.CanvasTexture(c); };
+                        const lampMat = (map, extra) => new THREE.MeshBasicMaterial(Object.assign({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide }, extra));
+                        const beamMat = lampMat(lampTex(g => {
+                            g.filter = 'blur(7px)';
+                            const gr = g.createLinearGradient(0, 256, 0, 0);
+                            gr.addColorStop(0, 'rgba(255,236,160,.95)'); gr.addColorStop(.5, 'rgba(255,226,130,.45)'); gr.addColorStop(1, 'rgba(255,220,120,0)');
+                            g.fillStyle = gr; g.beginPath(); g.moveTo(112, 256); g.lineTo(144, 256); g.lineTo(225, 10); g.lineTo(31, 10); g.fill();
+                        }));
+                        const haloMat = lampMat(lampTex(g => {
+                            const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+                            gr.addColorStop(0, 'rgba(255,255,235,1)'); gr.addColorStop(.2, 'rgba(255,230,140,.8)'); gr.addColorStop(1, 'rgba(255,220,120,0)');
+                            g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+                        }), { blending: THREE.AdditiveBlending });
+                        this.lamps = new THREE.Group();
+                        [-1, 1].forEach(k => {
+                            const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 16), beamMat);
+                            beam.rotation.order = 'YXZ'; beam.rotation.x = -Math.PI / 2; beam.rotation.y = Math.PI + k * .035;
+                            beam.position.set(k * (.85 + Math.sin(.035) * 8), .3, 43.4 + 8); this.lamps.add(beam);
+                            const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), haloMat);
+                            halo.position.set(k * .85, 2, 43.45); this.lamps.add(halo);
+                        });
+                        train.add(this.lamps);
+                        /* LAMP-END */
                         this.renderer = new THREE.WebGLRenderer({canvas: map.getCanvas(), context: gl, antialias: true});
                         this.renderer.autoClear = false;
                         this.map = map;
@@ -2549,6 +2574,7 @@
                         if (this.headLight) {
                             const hr = new Date().getHours();
                             this.headLight.intensity = (hr >= 18 || hr < 6) ? 6000 : 0;
+                            if (this.lamps) this.lamps.visible = hr >= 18 || hr < 6;
                         }
                         this.renderer.resetState();
                         this.renderer.render(this.scene, this.camera);
