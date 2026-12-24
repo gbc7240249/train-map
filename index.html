@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224k</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224l</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2478,16 +2478,16 @@
                     let score = 50;
                     const distExpKm = distM(obs.lat, obs.lng, info.expected.lat, info.expected.lng) / 1000;
                     // 長區間直線內插與實際路線偏差較大，容忍度放寬
-                    const expTol = info.segLenKm > 40 ? 2.5 : (info.segLenKm > 15 ? 1.5 : 1.0);
-                    const expCoeff = info.segLenKm > 40 ? 2.0 : (info.segLenKm > 15 ? 3.0 : 5.0);
-                    score -= Math.min(38, Math.max(0, distExpKm - expTol) * expCoeff);
+                    const expTol = info.segLenKm > 25 ? 4.0 : (info.segLenKm > 15 ? 1.5 : 1.0);
+                    const expCoeff = info.segLenKm > 25 ? 0.8 : (info.segLenKm > 15 ? 3.0 : 5.0);
+                    score -= Math.min(info.segLenKm > 25 ? 15 : 38, Math.max(0, distExpKm - expTol) * expCoeff);
 
                     let distSegKm = null;
                     if (info.phase === 'segment' && info.segA) {
                         distSegKm = pointSegmentKm(obs.lat, obs.lng,
                             info.segA.lat, info.segA.lng, info.segB.lat, info.segB.lng).distKm;
-                        const segCoeff = info.segLenKm > 40 ? 1.2 : 4.0;
-                        score -= Math.min(20, Math.max(0, distSegKm - 1.0) * segCoeff);
+                        const segCoeff = info.segLenKm > 25 ? 0.3 : 4.0;
+                        score -= Math.min(info.segLenKm > 25 ? 6 : 20, Math.max(0, distSegKm - 1.0) * segCoeff);
                     }
 
                     // 方向：區間方位 vs GPS 航向
