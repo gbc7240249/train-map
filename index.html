@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224z</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224aa</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1351,7 +1351,12 @@
             updateViewModeButtonUI();
             // 開：傾斜 55° 並轉向行進方向（跟隨與否皆然，中心不動）；
             // 關：動畫回平面正北。renderLoop 的 settling 動畫處理。
-            if (map) viewSettling = true;
+            if (map) {
+                viewSettling = true;
+                map.setMinZoom(3); map.setMaxZoom(19);
+                map.easeTo({ zoom: is25D ? 16 : 15, duration: 650 });
+                setTimeout(applyZoomLock, 750);
+            }
         });
         flatHeadingBtn.addEventListener('click', () => {
             flatHeadingMode = flatHeadingMode === 'north' ? 'south' : flatHeadingMode === 'south' ? 'actual' : 'north';
@@ -2149,7 +2154,7 @@
                         this.smoothHeading = (this.smoothHeading + dh * 0.12 + 360) % 360;
                         heading = this.smoothHeading;
                         const mc = maplibregl.MercatorCoordinate.fromLngLat([currentLng, currentLat], 0);
-                        const scale = mc.meterInMercatorCoordinateUnits() * 2.64;
+                        const scale = mc.meterInMercatorCoordinateUnits() * 2.9;
                         const m = new THREE.Matrix4().fromArray(matrix);
                         const l = new THREE.Matrix4()
                             .makeTranslation(mc.x, mc.y, mc.z)
