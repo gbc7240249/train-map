@@ -1,3 +1,8 @@
+<!--
+列車即時偵測 v1224es 註解版
+功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
+憑證由使用者在設定輸入，不寫入程式碼。
+-->
 <!-- 列車即時偵測 v1224es 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
@@ -1722,7 +1727,7 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
-        document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('selected', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('selected',b.dataset.daynight===dayNight)); if (window.__map) { window.__map.setStyle(isNightNow()?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty'); } }); });
+        document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('selected', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('selected',b.dataset.daynight===dayNight)); if (window.__map && window.__mapIsNight !== isNightNow()) { window.__mapIsNight = isNightNow(); window.__map.setStyle(window.__mapIsNight?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty', { diff: false }); } }); });
         const autoLocateBtn = document.getElementById('autoLocateBtn');
         let autoLocateOn = localStorage.getItem('auto_locate_on') !== '0';
         function updateAutoLocateUI() { autoLocateBtn.textContent = autoLocateOn ? '開啟即偵測：開' : '開啟即偵測：關'; }
@@ -2302,6 +2307,7 @@
                 // 每次開啟預設平面正北；使用者按 2.5D 才傾斜旋轉
                 currentPitch = 0;
                 currentBearing = 0;
+                window.__mapIsNight = isNightNow();
                 map = window.__map = new maplibregl.Map({
                     container: 'map',
                     // 向量底圖（OpenFreeMap Liberty，OSM 資料、免費免金鑰，內建 3D 建築擠出）
@@ -2555,6 +2561,13 @@
                         this.renderer.autoClear = false;
                         this.map = map;
                     },
+                    onRemove() {
+                        this.scene.traverse(o => {
+                            if (o.geometry) o.geometry.dispose();
+                            if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+                        });
+                        this.renderer.dispose();
+                    },
                     render(gl, matrix) {
                         if (!is25D || !showTrain || (currentLat === null && !followTrainNo)) return;
                         let heading = followTrainNo && followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : ((snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading);
@@ -2588,6 +2601,7 @@
                             if (this.lamps) this.lamps.visible = hr >= 18 || hr < 6;
                         }
                         this.renderer.resetState();
+                        this.renderer.clearDepth(); // 列車畫在建築之上
                         this.renderer.render(this.scene, this.camera);
                         this.map.triggerRepaint();
                     }
@@ -2688,6 +2702,8 @@
                      'landcover_sand', 'aeroway_fill'].forEach(id => {
                         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', satOn ? 'none' : 'visible');
                     });
+                    // 建築等圖層加完後，把定位圈、軌跡、列車移回最上層
+                    ['accuracy-fill', 'accuracy-line', 'path-line', 'train-3d'].forEach(id => { if (map.getLayer(id)) map.moveLayer(id); });
                 };
                 window.__applyStyle25d = applyStyle25d;
                 // 向量底圖載入失敗（網路/服務問題）時退回 OSM 圖片底圖，避免地圖空白
@@ -2720,7 +2736,8 @@
                     if (map.getLayer('building-3d')) { applyStyle25d(); return; }
                     styleFallbackDone = false;
                     mapLoaded = false;
-                    map.setStyle(isNightNow()?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty');
+                    window.__mapIsNight = isNightNow();
+                    map.setStyle(window.__mapIsNight?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty', { diff: false });
                     map.once('style.load', () => {
                         mapLoaded = true;
                         ensureOverlayLayers();
