@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bv</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bw</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1291,9 +1291,10 @@
         }
 
         function desiredMapBearing() {
-            if (sideViewMode === 'left') return MapView.normalizeDeg(currentHeading - 45);
-            if (sideViewMode === 'right') return MapView.normalizeDeg(currentHeading + 45);
-            return MapView.bearingForMode(currentHeading, headMode);
+            const h = followTrainNo && followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : currentHeading;
+            if (sideViewMode === 'left') return MapView.normalizeDeg(h - 45);
+            if (sideViewMode === 'right') return MapView.normalizeDeg(h + 45);
+            return MapView.bearingForMode(h, headMode);
         }
         function updateSideViewButtonUI() {
             if (!sideViewBtn) return;
