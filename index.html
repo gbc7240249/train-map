@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ay</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224az</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1037,7 +1037,7 @@
                 const dep = (st.depMin != null ? st.depMin : st.arrMin) + delay;
                 const coord = traStations.find(x => String(x.id) === String(st.stationId));
                 if (!coord) continue;
-                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay };
+                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay, heading: followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0 };
                 if (i+1 < stops.length) {
                     const nx = stops[i+1];
                     const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
@@ -1045,7 +1045,7 @@
                     if (nc && nowMin > dep && nowMin < nArr) {
                         const f = (nowMin-dep)/(nArr-dep);
                         return { running:true, lat:coord.lat+(nc.lat-coord.lat)*f, lng:coord.lng+(nc.lng-coord.lng)*f,
-                            seg:st.stationName+' → '+nx.stationName, delay };
+                            seg:st.stationName+' → '+nx.stationName, delay, heading:(Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
                 }
             }
@@ -2304,14 +2304,14 @@
                         this.map = map;
                     },
                     render(gl, matrix) {
-                        if (!is25D || !showTrain || currentLat === null) return;
-                        let heading = (snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading;
+                        if (!is25D || !showTrain || (currentLat === null && !followTrainNo)) return;
+                        let heading = followTrainNo && followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : ((snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading);
                         // 方向平滑，避免 GPS 抖動讓列車歪斜
                         if (this.smoothHeading == null) this.smoothHeading = heading;
                         let dh = ((heading - this.smoothHeading + 540) % 360) - 180;
                         this.smoothHeading = (this.smoothHeading + dh * 0.12 + 360) % 360;
                         heading = this.smoothHeading;
-                        const mc = maplibregl.MercatorCoordinate.fromLngLat([currentLng, currentLat], 0);
+                        const mc = maplibregl.MercatorCoordinate.fromLngLat(followTrainNo && followTrainPos ? [followTrainPos.lng, followTrainPos.lat] : [currentLng, currentLat], 0);
                         const scale = mc.meterInMercatorCoordinateUnits() * 2.9;
                         const m = new THREE.Matrix4().fromArray(matrix);
                         const l = new THREE.Matrix4()
