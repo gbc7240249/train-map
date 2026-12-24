@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224cc</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224cd</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3965,7 +3965,7 @@
                         if (ns && fp2.seg) ns.textContent = fp2.seg.includes('停靠中') ? '停靠：'+fp2.seg.replace('停靠中','')+'站 月台' : '區間：'+fp2.seg;
                         if (userMarker) userMarker.setLngLat([fp2.lng, fp2.lat]);
                         if (isAutoFollow) { const c = map.getCenter();
-                            map.jumpTo({ center:[c.lng+(fp2.lng-c.lng)*0.2, c.lat+(fp2.lat-c.lat)*0.2] }); }
+                            map.jumpTo({ center:[fp2.lng, fp2.lat] }); }
                     } }
             }
             if (currentLat !== null && targetLat !== null && userMarker) {
