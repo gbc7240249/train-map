@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1224ey 註解版
+列車即時偵測 v1224ez 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1224ey 註解版
+列車即時偵測 v1224ez 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1224ey 程式碼註解版
+<!-- 列車即時偵測 v1224ez 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -621,6 +621,7 @@
             top: 30px;
             transform: translateY(-50%);
         }
+        /* 【修改】列車模式隱藏定位藍點 */
         .gmap-marker-wrap.hide-dot .gmap-dot { display: none; }
         /* 車站標記（名稱標籤保持正向可讀） */
         .station-marker {
@@ -729,7 +730,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ey</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ez</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1052,6 +1053,7 @@
         /* ROUTE-START */
         const __trackPathCache = new Map();
         let __trackGraph = null, __graphSrc = null;
+        // 【修改】把軌道線段建成路網（節點＋相鄰距離），並接起 30m 內的缺口
         function buildTrackGraph() {
             const ids = new Map(), nodes = [];
             const link = (i, j) => {
@@ -1084,6 +1086,7 @@
             return nodes;
         }
         // 兩站之間沿軌道的最短路徑；找不到回傳 null
+        // 【修改】用最短路徑找出兩站之間實際的軌道路線，結果會快取
         function findTrackPath(a, b) {
             if (__graphSrc !== trackSegments) { __graphSrc = trackSegments; __trackGraph = buildTrackGraph(); __trackPathCache.clear(); }
             const key = a.lat.toFixed(4)+','+a.lng.toFixed(4)+'>'+b.lat.toFixed(4)+','+b.lng.toFixed(4);
@@ -1146,6 +1149,7 @@
             __trackPathCache.set(key, path);
             return path;
         }
+        // 【修改】依距離比例取得軌道上的座標與車頭方向
         function alongTrackPos(a, b, frac) {
             if (!trackSegments.length) return null;
             const path = findTrackPath(a, b);
@@ -1170,6 +1174,7 @@
         const EDGE_KMH = 15;             // 剛起步 / 停車前速度
         const ZONE_KMH = 45;             // 慢行區最高速度
         // 回傳已走距離比例。sec=發車後秒數，len=區間公尺，durSec=表定行駛秒數
+        // 【修改】跟車速度曲線：出站慢行 → 中段加速 → 進站減速；早到就在月台等發車時間
         function runProfile(sec, len, durSec, cruiseKmh) {
             if (len <= 0) return 1;
             const A = TRAIN_ACCEL, lo = EDGE_KMH / 3.6, mid = ZONE_KMH / 3.6;
@@ -1188,6 +1193,7 @@
         }
         // 跟車用誤點：TDX 更新時漸進調整（列車放慢或加快），不瞬間跳位、不倒退
         let followDelayState = null;
+        // 【修改】TDX 誤點變動時漸進調整，列車不瞬間跳位
         function followDelay(no, target) {
             const now = Date.now(), s = followDelayState;
             if (!s || s.no !== no || now - s.at > 60000) followDelayState = { no, value: target, at: now };
@@ -1488,6 +1494,7 @@
             const trainVisible = showTrain && !is25D;
             const wrap = document.getElementById('gmapMarkerWrap');
             const trainEl = document.getElementById('simTrain');
+            // 【修改】「列車：開」時隱藏定位藍點
             if (wrap) { wrap.classList.toggle('train-on', trainVisible); wrap.classList.toggle('hide-dot', showTrain); }
             if (trainEl) trainEl.style.display = trainVisible ? 'block' : 'none';
         }
@@ -1732,6 +1739,7 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
+        // 【修改】日夜真的改變才完整重載底圖（diff:false），避免立體建築消失
         document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('selected', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('selected',b.dataset.daynight===dayNight)); if (window.__map && window.__mapIsNight !== isNightNow()) { window.__mapIsNight = isNightNow(); window.__map.setStyle(window.__mapIsNight?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty', { diff: false }); } }); });
         const autoLocateBtn = document.getElementById('autoLocateBtn');
         let autoLocateOn = localStorage.getItem('auto_locate_on') !== '0';
@@ -2026,6 +2034,7 @@
         }
 
         // 載入 TDX 台鐵路線線型（Shape），供列車貼著軌道跑；快取在本機
+        // 【修改】軌道只成功載入一次，避免重複下載
         let osmTrackLoaded = false, osmTrackPromise = null;
         function loadOsmTrack() {
             if (osmTrackLoaded) return Promise.resolve();
@@ -2228,7 +2237,6 @@
                 list.forEach(entry => {
                     const tNo = String(entry.TrainNo || "");
                     if (!tNo) return;
-                    if (nextDelays[tNo] && String(nextDelays[tNo].updateTime||'') >= String(entry.UpdateTime||'')) return;
                     nextDelays[tNo] = {
                         delayTime: typeof entry.DelayTime === "number" ? entry.DelayTime : (parseInt(entry.DelayTime, 10) || 0),
                         stationId: String(entry.StationID || ""),
@@ -2448,6 +2456,7 @@
                 userMarker = new maplibregl.Marker({ element: markerEl, anchor: 'center', offset: [0, 30] })
                     .setLngLat([lng, lat])
                     .addTo(map);
+                // 【修改】標記用次像素定位，避免和地圖對不齊而抖動
                 userMarker.setSubpixelPositioning(true);
                 updateTrainToggleUI();
 
@@ -2538,6 +2547,7 @@
                         this.headLight.position.set(0, 2.2, 43);
                         this.headLight.target.position.set(0, 0, 120);
                         train.add(this.headLight); train.add(this.headLight.target);
+                        // 【修改】夜間車燈（左右兩道短光束＋燈口光暈）
                         /* LAMP-START */
                         // 夜間車燈：左右各一道短光束（約 45m）＋燈口光暈
                         const lampTex = draw => { const c = document.createElement('canvas'); c.width = c.height = 256; draw(c.getContext('2d')); return new THREE.CanvasTexture(c); };
@@ -2567,6 +2577,7 @@
                         this.renderer.autoClear = false;
                         this.map = map;
                     },
+                    // 【修改】底圖重載時釋放舊的 3D 資源
                     onRemove() {
                         this.scene.traverse(o => {
                             if (o.geometry) o.geometry.dispose();
@@ -2607,6 +2618,7 @@
                             if (this.lamps) this.lamps.visible = hr >= 18 || hr < 6;
                         }
                         this.renderer.resetState();
+                        // 【修改】清除深度，讓列車不被建築遮住（想保留遮擋就刪掉下一行）
                         this.renderer.clearDepth(); // 列車畫在建築之上
                         this.renderer.render(this.scene, this.camera);
                         this.map.triggerRepaint();
@@ -2709,6 +2721,7 @@
                         if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', satOn ? 'none' : 'visible');
                     });
                     // 建築等圖層加完後，把定位圈、軌跡、列車移回最上層
+                    // 【修改】定位圈、軌跡、列車移到最上層，避免被建築與道路蓋住
                     ['accuracy-fill', 'accuracy-line', 'path-line', 'train-3d'].forEach(id => { if (map.getLayer(id)) map.moveLayer(id); });
                 };
                 window.__applyStyle25d = applyStyle25d;
@@ -2909,6 +2922,8 @@
                 let pendingRestoreSource = 'auto';
 
                 let ema = new Map();      // trainNo -> 連續評分
+                // 【修改】時間吻合度的歷史紀錄：每班車最近 6 分鐘反推出的時間差（分）
+                let offsetHist = new Map(); // trainNo -> 時間吻合度紀錄
                 let streak = null;        // {trainNo, sinceMs, count}
                 let impossibleSinceMs = null;
                 let encounters = [];      // {stationId, type:'pass'|'stop', atMs, speedKmh, weight}
@@ -3036,9 +3051,10 @@
                                         lat: a.lat + (b.lat - a.lat) * info.frac,
                                         lng: a.lng + (b.lng - a.lng) * info.frac
                                     };
-                                    const te = info.segLenKm > 15 ? trackExpected(a, b, info.frac) : null;
-                                    if (te) info.expected = te;
+                                    // 【修改】先算區間長度，超過 15km 才能正確沿軌道推算（原本順序相反，沒有執行）；路徑超過直線 1.5 倍視為異常
                                     info.segLenKm = distM(a.lat, a.lng, b.lat, b.lng) / 1000;
+                                    const te = info.segLenKm > 15 ? trackExpected(a, b, info.frac) : null;
+                                    if (te && te.trackLenKm < info.segLenKm * 1.5) info.expected = te; // 路徑異常過長就不用
                                     info.segBearing = bearingDeg(a.lat, a.lng, b.lat, b.lng);
                                     info.segAvgSpeedKmh = info.segLenKm / (durMin / 60);
                                     info.segA = a; info.segB = b;
@@ -3055,6 +3071,34 @@
                     const ps = pointSegmentKm(station.lat, station.lng,
                         info.segA.lat, info.segA.lng, info.segB.lat, info.segB.lng);
                     return ps.distKm < 2.0 && ps.t > -0.05 && ps.t < 1.05;
+                }
+
+                // 時間吻合度：行進中每 15 秒反推「這班車要再差幾分鐘才會在這裡」。
+                // 搭的那班車這個值小且穩定；別班車會偏大或持續漂移
+                // 【修改】時間吻合度評分（新增）：加減分範圍 -12 ~ +18，累積 4 筆（約 1 分鐘）才生效
+                // 【修改】off 搜尋 -10~+20 分；推算位置與 GPS 差 2.5km 內才記錄；平均差越小、越穩定分數越高
+                function consistencyScore(train, obs, ctx) {
+                    const key = train.trainNo;
+                    let h = offsetHist.get(key) || [];
+                    const last = h.length ? h[h.length - 1].atMs : 0;
+                    if (!obs.recalcOnly && ctx.speedKmh >= 15 && obs.nowMs - last >= 15000) {
+                        const base = effectiveDelay(train).delay;
+                        let best = null;
+                        for (let off = -10; off <= 20; off += 0.5) {
+                            const inf = segmentInfo(train, obs.nowMin, base + off);
+                            if (!inf || !inf.expected) continue;
+                            const d = distM(obs.lat, obs.lng, inf.expected.lat, inf.expected.lng);
+                            if (!best || d < best.d) best = { d, off };
+                        }
+                        h = h.filter(x => obs.nowMs - x.atMs < 6 * 60000);
+                        if (best && best.d < 2500) h.push({ atMs: obs.nowMs, off: best.off });
+                        offsetHist.set(key, h);
+                    }
+                    if (h.length < 4) return 0;
+                    const mean = h.reduce((n, x) => n + x.off, 0) / h.length;
+                    const sd = Math.sqrt(h.reduce((n, x) => n + (x.off - mean) ** 2, 0) / h.length);
+                    const q = Math.exp(-sd / 1.5) * Math.exp(-Math.max(0, Math.abs(mean) - 1) / 4);
+                    return 30 * q - 12; // -12 ~ +18
                 }
 
                 function scoreTrain(train, obs, ctx) {
@@ -3077,7 +3121,6 @@
                     if (!inWindow && train.trainNo !== lockedTrainNo) return null;
 
                     let score = 50;
-                    if (delay < 0) score -= Math.min(30, -delay * 6);
                     const distExpKm = distM(obs.lat, obs.lng, info.expected.lat, info.expected.lng) / 1000;
                     // 長區間直線內插與實際路線偏差較大，容忍度放寬
                     const expTol = info.segLenKm > 25 ? 4.0 : (info.segLenKm > 15 ? 1.5 : 1.0);
@@ -3105,7 +3148,9 @@
                         if (info.phase === 'segment' && info.segAvgSpeedKmh) {
                             const profile = 0.55 + 0.65 * Math.sqrt(Math.sin(Math.PI * clamp(info.frac, 0.02, 0.98)));
                             const expectedSpeed = info.segAvgSpeedKmh * profile;
-                            score -= Math.min(40, Math.abs(ctx.speedKmh - expectedSpeed) * 0.6);
+                            // 【修改】自強／普悠瑪／太魯閣跑得比預期快時少扣分（最多 12 分，其他情況維持最多 26 分）
+                            const faster = ctx.speedKmh > expectedSpeed && /自強|普悠瑪|太魯閣/.test(train.trainType || '');
+                            score -= Math.min(faster ? 12 : 26, Math.abs(ctx.speedKmh - expectedSpeed) * (faster ? 0.15 : 0.38));
                         } else if (info.phase === 'dwell' || info.phase === 'before') {
                             if (ctx.speedKmh > 40) score -= 48; else if (ctx.speedKmh > 25) score -= 30; // 列車停站中，使用者卻高速移動
                             else if (ctx.speedKmh < 5 && distExpKm < 0.6) score += 20; // 同在站內停靠
@@ -3140,8 +3185,8 @@
                             if (diff > 12) timeFactor = Math.exp(-(diff - 12) / 15);
                         }
                         if (ev.type === 'pass') {
-                            if (myStop) score -= 90 * w * timeFactor;       // 高速通過它表定停靠的站
-                            else if (segmentPassesStation(info, st)) score += 40 * w; // 不停站通過，符合快車
+                            if (myStop) score -= 60 * w * timeFactor;       // 高速通過它表定停靠的站
+                            else if (segmentPassesStation(info, st)) score += 26 * w; // 不停站通過，符合快車
                         } else if (ev.type === 'stop') {
                             if (myStop) score += 22 * w * timeFactor;       // 在它停靠的站停下來
                             else if (segmentPassesStation(info, st)) score -= 22 * w; // 在它不停的站停下來
@@ -3161,6 +3206,9 @@
                             else if (dKm > 40) score -= 8;
                         }
                     }
+
+                    // 【修改】把時間吻合度加進總分
+                    score += consistencyScore(train, obs, ctx);
 
                     return {
                         trainNo: train.trainNo,
@@ -3269,7 +3317,9 @@
                     lockSource = null;
                     streak = null;
                     impossibleSinceMs = null;
+                    // 【修改】解除鎖定時，分數與時間吻合度紀錄都重新累積
                     ema = new Map(); // 換車後重新累積，避免舊車分數干擾
+                    offsetHist = new Map();
                     if (toWaitingStation) {
                         mode = 'waiting';
                         waitingStation = toWaitingStation;
@@ -3390,9 +3440,10 @@
                         } else if (lockSource !== 'manual' && top && top.trainNo !== lockedTrainNo) {
                             // 自動鎖錯車時：另一班持續明顯領先就自動換鎖（手動鎖定不動）
                             const lockedScore = lockedCand ? lockedCand.score : 0;
-                            if (top.score >= CFG.lockScoreMin && top.score - lockedScore >= 8) {
+                            // 【修改】自動換鎖門檻：別班需領先 15 分（原 8 分）並持續 60 秒（原 15 秒）
+                            if (top.score >= CFG.lockScoreMin && top.score - lockedScore >= 15) {
                                 if (!streak || streak.trainNo !== top.trainNo) streak = { trainNo: top.trainNo, sinceMs: obs.nowMs, count: 1 };
-                                else if (obs.nowMs - streak.sinceMs >= 15000) doLock(top.trainNo, 'auto', obs.nowMs);
+                                else if (obs.nowMs - streak.sinceMs >= 60000) doLock(top.trainNo, 'auto', obs.nowMs);
                             } else streak = null;
                         }
                     }
@@ -3520,7 +3571,7 @@
                 }
 
                 return {
-                    setData, setManualDelay, update, resetScores: () => { ema = new Map(); streak = null; encounters = []; approaches = new Map(); },
+                    setData, setManualDelay, update, resetScores: () => { ema = new Map(); offsetHist = new Map(); streak = null; encounters = []; approaches = new Map(); },
                     manualLock, manualReset, serializeLock, restoreLock,
                     getState: () => ({ mode, lockedTrainNo, lockSource, waitingStation })
                 };
@@ -4169,6 +4220,7 @@
         /* GLIDE-START */
         // 依實際定位更新的間隔，等速移到新定位點（不預推），間隔幾秒就滑幾秒
         let glide = null, lastAccuracyDraw = 0;
+        // 【修改】GPS 模式平滑移動：滑動時間 = 實際定位間隔（最長 10 秒），中斷超過 15 秒則 1 秒追上
         function gpsGlide(lat, lng) {
             const now = performance.now();
             const fixAt = lastGpsCtx.timestampMs; // 每收到一筆定位就會改變
