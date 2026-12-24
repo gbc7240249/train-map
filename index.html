@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ab</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ac</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1381,7 +1381,13 @@
             sideViewMode = sideViewMode === 'left' ? 'right' : 'left';
             manualBearingOverride = false;
             updateSideViewButtonUI();
-            if (map) viewSettling = true;
+            if (map) {
+                viewSettling = true;
+                map.setMinZoom(3); map.setMaxZoom(19);
+                map.easeTo({ center: [currentLng, currentLat], zoom: 17.5, pitch: 55,
+                    bearing: desiredMapBearing(), duration: 700 });
+                setTimeout(applyZoomLock, 800);
+            }
         });
         headDirBtn.addEventListener('click', () => {
             if (!is25D) return;
