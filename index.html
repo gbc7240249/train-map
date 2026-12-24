@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bf</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bg</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3737,7 +3737,7 @@
             sheetBody.innerHTML = tab === 'stations'
                 ? `<input id="stSearch" class="st-search" placeholder="搜尋車站名稱（手動選站）" value="${searchQ}"><div id="listBox"></div>`
                 : tab === 'trains'
-                ? `<div style="display:flex;gap:6px;"><input id="trainSearch" class="st-search" placeholder="輸入車次跟車（例：426）" value="${trainSearchQ}" style="flex:1;"><button type="button" id="trainSearchBtn" class="btn-api-toggle">跟車</button></div><div id="trainSearchMsg" class="row-m"></div><div id="listBox"></div>`
+                ? `<div style="display:flex;gap:6px;position:sticky;top:0;background:#fff;padding:6px 0;z-index:5;"><input id="trainSearch" class="st-search" placeholder="輸入車次跟車（例：426）" value="${trainSearchQ}" style="flex:1;"><button type="button" id="trainSearchBtn" class="btn-api-toggle">跟車</button></div><div id="trainSearchMsg" class="row-m"></div><div id="listBox"></div>`
                 : '<div id="listBox"></div>';
             const tsBtn = document.getElementById('trainSearchBtn');
             if (tsBtn) tsBtn.addEventListener('click', () => {
@@ -3883,7 +3883,14 @@
             if (followTrainNo && map) {
                 const ft2 = traTimetables.find(x => x.trainNo === followTrainNo);
                 if (ft2) { const fp2 = estimateTrainPos(ft2);
-                    if (fp2 && fp2.running) { followTrainPos = fp2;
+                    if (fp2 && fp2.running) {
+                        const sn = snapToTrack(fp2.lat, fp2.lng);
+                        if (sn && sn.dist < 2000) { fp2.lat = sn.lat; fp2.lng = sn.lng;
+                            let hb = sn.bearing;
+                            if (fp2.heading != null && Math.abs(((hb-fp2.heading+540)%360)-180) > 90) hb = (hb+180)%360;
+                            fp2.heading = hb; }
+                        followTrainPos = fp2;
+                        updateMapTrainTag(fp2.delay, followTrainNo);
                         if (userMarker) userMarker.setLngLat([fp2.lng, fp2.lat]);
                         map.jumpTo({ center:[fp2.lng, fp2.lat] });
                     } }
