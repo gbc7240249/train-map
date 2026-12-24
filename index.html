@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224dr 程式碼註解版
+<!-- 列車即時偵測 v1224ds 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dr</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ds</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1142,13 +1142,29 @@
             };
         }
         /* ROUTE-END */
-        // u=區間時間比例，回傳距離比例；起步短加速、中段定速、進站長減速，時間到剛好停靠
-        function speedProfile(u, durMin) {
-            const a = Math.min(0.75 / durMin, 0.2), d = Math.min(2 / durMin, 0.45);
-            const v = 1 / (1 - (a + d) / 2);   // 中段速度（相對平均速度）
-            if (u < a) return v * u * u / (2 * a);
-            if (u > 1 - d) return 1 - v * (1 - u) * (1 - u) / (2 * d);
-            return v * (u - a / 2);
+        // 依實際車速推進：加速 → 定速 → 減速進站；早到就在月台等到表定時間
+        const CRUISE_KMH_EXPRESS = 130;  // 自強/普悠瑪/太魯閣 速度上限
+        const CRUISE_KMH_LOCAL = 100;     // 其他車種速度上限
+        const TRAIN_ACCEL = 0.6;         // 中段加減速 m/s²
+        const SLOW_ZONE_M = 300;         // 發車/進站慢行距離（短區間取 20%）
+        const EDGE_KMH = 15;             // 剛起步 / 停車前速度
+        const ZONE_KMH = 45;             // 慢行區最高速度
+        // 回傳已走距離比例。sec=發車後秒數，len=區間公尺，durSec=表定行駛秒數
+        function runProfile(sec, len, durSec, cruiseKmh) {
+            if (len <= 0) return 1;
+            const A = TRAIN_ACCEL, lo = EDGE_KMH / 3.6, mid = ZONE_KMH / 3.6;
+            const z = Math.min(SLOW_ZONE_M, len * 0.2);
+            const v = Math.max(mid, Math.min(cruiseKmh / 3.6, Math.sqrt(mid * mid + A * (len - 2 * z))));
+            const ramp = (v * v - mid * mid) / (2 * A);
+            const parts = [[z, lo, mid], [ramp, mid, v], [Math.max(0, len - 2 * z - 2 * ramp), v, v], [ramp, v, mid], [z, mid, lo]]
+                .map(([d, v0, v1]) => ({ d, v0, v1, t: 2 * d / (v0 + v1) }));
+            const total = parts.reduce((n, p) => n + p.t, 0);
+            let t = Math.max(0, sec * Math.max(1, total / durSec)), done = 0; // 表定太趕才等比加快
+            for (const p of parts) {
+                if (t < p.t) return (done + p.v0 * t + (p.v1 - p.v0) * t * t / (2 * p.t)) / len;
+                t -= p.t; done += p.d;
+            }
+            return 1;
         }
         // 跟車用誤點：TDX 更新時漸進調整（列車放慢或加快），不瞬間跳位、不倒退
         let followDelayState = null;
@@ -1179,13 +1195,20 @@
                 const dep = (st.depMin != null ? st.depMin : st.arrMin) + delay;
                 const coord = traStations.find(x => String(x.id) === String(st.stationId));
                 if (!coord) continue;
-                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay: tdxDelay, heading: followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0 };
+                if (nowMin >= arr && nowMin <= dep) {
+                    const next = i+1 < stops.length && traStations.find(x => String(x.id) === String(stops[i+1].stationId));
+                    const tp0 = onTrack && next ? alongTrackPos(coord, next, 0) : null;
+                    return { running:true, lat:tp0?tp0.lat:coord.lat, lng:tp0?tp0.lng:coord.lng, seg:st.stationName+'停靠中', delay: tdxDelay, heading: tp0 ? tp0.heading : (followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0) };
+                }
                 if (i+1 < stops.length) {
                     const nx = stops[i+1];
                     const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
                     const nc = traStations.find(x => String(x.id) === String(nx.stationId));
                     if (nc && nowMin > dep && nowMin < nArr) {
-                        let f = speedProfile((nowMin-dep)/(nArr-dep), nArr-dep);
+                        const path = onTrack && trackSegments.length ? findTrackPath(coord, nc) : null;
+                        const len = path ? path.total : getDistanceMeters(coord.lat, coord.lng, nc.lat, nc.lng);
+                        const cruise = /自強|普悠瑪|太魯閣/.test(t.trainType || '') ? CRUISE_KMH_EXPRESS : CRUISE_KMH_LOCAL;
+                        let f = runProfile((nowMin-dep)*60, len, (nArr-dep)*60, cruise);
                         // 即時看板錨點：列車已回報在下一站之後，位置至少推進到該站
                         if (lv.stationId) {
                             const li = stops.findIndex(x => String(x.stationId) === String(lv.stationId));
@@ -1194,7 +1217,7 @@
                         }
                         const tp = onTrack ? alongTrackPos(coord, nc, f) : null;
                         return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
-                            seg:st.stationName+' → '+nx.stationName, delay: tdxDelay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
+                            seg: f >= 1 ? nx.stationName+'停靠中' : st.stationName+' → '+nx.stationName, delay: tdxDelay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
                 }
             }
@@ -1411,7 +1434,7 @@
             const h = followTrainNo && followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : currentHeading;
             if (flatHeadingMode === 'south') return MapView.normalizeDeg(h + 180);
             if (flatHeadingMode === 'actual') return 0;
-            return followTrainNo ? 0 : currentHeading;
+            return h;
         }
         function updateFlatHeadingButtonUI() {
             if (!flatHeadingBtn) return;
