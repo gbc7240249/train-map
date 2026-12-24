@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ak</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224al</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2191,8 +2191,17 @@
                         this.glowShellMat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc), color:0x2563eb, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
                         this.glowShell = new THREE.Group();
                         [32,11,-10,-31].forEach(z => {
-                            const shell = new THREE.Mesh(new THREE.PlaneGeometry(16,30), this.glowShellMat); shell.rotation.x=-Math.PI/2;
-                            shell.position.set(0,0.6,z); this.glowShell.add(shell);
+                            const ground = new THREE.Mesh(new THREE.PlaneGeometry(15,30), this.glowShellMat);
+                            ground.rotation.x=-Math.PI/2; ground.position.set(0,0.5,z);
+                            this.glowShell.add(ground);
+                            [-2.6,2.6].forEach(x => {
+                                const side = new THREE.Mesh(new THREE.PlaneGeometry(30,8), this.glowShellMat);
+                                side.rotation.y=Math.PI/2; side.position.set(x,2.4,z);
+                                this.glowShell.add(side);
+                            });
+                            const top = new THREE.Mesh(new THREE.PlaneGeometry(9,30), this.glowShellMat);
+                            top.rotation.x=-Math.PI/2; top.position.set(0,5.2,z);
+                            this.glowShell.add(top);
                         });
                         train.add(this.glowShell);
                         this.glowLights = [];
