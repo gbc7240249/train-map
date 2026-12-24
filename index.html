@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ad</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ae</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -797,8 +797,17 @@
                 <span id="tdxCacheBadge" style="font-size:0.7rem; color:#2563eb;">尚未同步時刻表</span>
             </div>
             <div class="api-grid">
-                <input type="text" id="tdxClientId" class="api-input" placeholder="Client ID" />
-                <input type="password" id="tdxClientSecret" class="api-input" placeholder="Client Secret" />
+                <div style="display:flex;gap:6px;">
+                    <input type="text" id="tdxClientId" class="api-input" placeholder="Client ID" style="flex:1;min-width:0;" />
+                    <button type="button" id="copyIdBtn" class="btn-api-toggle">複製</button>
+                </div>
+                <div style="display:flex;gap:6px;">
+                    <input type="password" id="tdxClientSecret" class="api-input" placeholder="Client Secret" style="flex:1;min-width:0;" />
+                    <button type="button" id="toggleSecretBtn" class="btn-api-toggle" aria-label="顯示或隱藏">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                    <button type="button" id="copySecretBtn" class="btn-api-toggle">複製</button>
+                </div>
             </div>
             <div class="api-btn-row">
                 <button type="button" id="saveApiBtn" class="btn-save-api">儲存並同步 TDX</button>
@@ -1455,6 +1464,17 @@
             editApiBtn.style.display = locked ? '' : 'none';
         }
         editApiBtn.addEventListener('click', () => setCredLocked(false));
+        const copyText = async (txt, btn) => {
+            try { await navigator.clipboard.writeText(txt); }
+            catch(e) { const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+            const old = btn.textContent; btn.textContent = '已複製';
+            setTimeout(() => btn.textContent = old, 1200);
+        };
+        document.getElementById('copyIdBtn').addEventListener('click', e => copyText(tdxClientIdInput.value, e.currentTarget));
+        document.getElementById('copySecretBtn').addEventListener('click', e => copyText(tdxClientSecretInput.value, e.currentTarget));
+        document.getElementById('toggleSecretBtn').addEventListener('click', () => {
+            tdxClientSecretInput.type = tdxClientSecretInput.type === 'password' ? 'text' : 'password';
+        });
         if (tdxClientIdInput.value && tdxClientSecretInput.value) setCredLocked(true);
         saveApiBtn.addEventListener('click', async () => {
             if (!hasTdxCredentials()) {
