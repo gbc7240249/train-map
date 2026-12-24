@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224j</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224k</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2463,10 +2463,10 @@
                     if (info && info.expected) {
                         let bestD = distM(obs.lat, obs.lng, info.expected.lat, info.expected.lng);
                         if (bestD > 3000) {
-                            for (const off of [-20,-15,-10,-5,5,10,15,20,25,30]) {
+                            for (const off of [-5,5,10,15,20,25,30]) {
                                 const inf2 = segmentInfo(train, obs.nowMin, delay + off);
                                 if (!inf2 || !inf2.expected) continue;
-                                const d2 = distM(obs.lat, obs.lng, inf2.expected.lat, inf2.expected.lng) + Math.abs(off) * 150;
+                                const d2 = distM(obs.lat, obs.lng, inf2.expected.lat, inf2.expected.lng) + Math.abs(off) * 400;
                                 if (d2 < bestD) { bestD = d2; info = inf2; delay = delay + off; }
                             }
                         }
