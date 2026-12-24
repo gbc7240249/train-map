@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ae</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224af</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2186,7 +2186,13 @@
                         train.add(car(32,true)); train.add(car(11,false));
                         train.add(car(-10,false)); train.add(car(-31,false));
                         this.train = train; this.scene.add(train);
-                        this.glowMats = [white, dark, glass, red];
+                        this.glowShellMat = new THREE.MeshBasicMaterial({color:0x2563eb, transparent:true, opacity:.28, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.BackSide});
+                        this.glowShell = new THREE.Group();
+                        [32,11,-10,-31].forEach(z => {
+                            const shell = new THREE.Mesh(new THREE.BoxGeometry(3.7,3.9,21), this.glowShellMat);
+                            shell.position.set(0,2.35,z); this.glowShell.add(shell);
+                        });
+                        train.add(this.glowShell);
                         this.glowLights = [];
                         [32,11,-10,-31].forEach(z => {
                             const gl2 = new THREE.PointLight(0x2563eb, 0, 90);
@@ -2223,10 +2229,10 @@
                                 l.intensity = trainGlowOn ? 700 : 0;
                                 l.color.set(trainGlowColor);
                             });
-                            this.glowMats.forEach(mt => {
-                                mt.emissive = new THREE.Color(trainGlowOn ? trainGlowColor : 0x000000);
-                                mt.emissiveIntensity = trainGlowOn ? 0.35 : 0;
-                            });
+                            if (this.glowShell) {
+                                this.glowShell.visible = trainGlowOn;
+                                this.glowShellMat.color.set(trainGlowColor);
+                            }
                         }
                         if (this.headLight) {
                             const hr = new Date().getHours();
