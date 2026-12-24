@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ac</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ad</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2166,8 +2166,13 @@
                         train.add(car(32,true)); train.add(car(11,false));
                         train.add(car(-10,false)); train.add(car(-31,false));
                         this.train = train; this.scene.add(train);
-                        this.glowLight = new THREE.PointLight(0x2563eb, 0, 120);
-                        this.glowLight.position.set(0, 6, 0); train.add(this.glowLight);
+                        this.glowMats = [white, dark, glass, red];
+                        this.glowLights = [];
+                        [32,11,-10,-31].forEach(z => {
+                            const gl2 = new THREE.PointLight(0x2563eb, 0, 90);
+                            gl2.position.set(0, 6, z); train.add(gl2);
+                            this.glowLights.push(gl2);
+                        });
                         this.headLight = new THREE.SpotLight(0xffe9a8, 0, 160, .5, .5);
                         this.headLight.position.set(0, 2.2, 43);
                         this.headLight.target.position.set(0, 0, 120);
@@ -2193,9 +2198,15 @@
                             .multiply(new THREE.Matrix4().makeRotationX(Math.PI/2))
                             .multiply(new THREE.Matrix4().makeRotationY(-heading * Math.PI/180));
                         this.camera.projectionMatrix = m.multiply(l);
-                        if (this.glowLight) {
-                            this.glowLight.intensity = trainGlowOn ? 900 : 0;
-                            this.glowLight.color.set(trainGlowColor);
+                        if (this.glowLights) {
+                            this.glowLights.forEach(l => {
+                                l.intensity = trainGlowOn ? 700 : 0;
+                                l.color.set(trainGlowColor);
+                            });
+                            this.glowMats.forEach(mt => {
+                                mt.emissive = new THREE.Color(trainGlowOn ? trainGlowColor : 0x000000);
+                                mt.emissiveIntensity = trainGlowOn ? 0.35 : 0;
+                            });
                         }
                         if (this.headLight) {
                             const hr = new Date().getHours();
