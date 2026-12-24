@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224l</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224m</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2505,7 +2505,7 @@
                             const expectedSpeed = info.segAvgSpeedKmh * profile;
                             score -= Math.min(26, Math.abs(ctx.speedKmh - expectedSpeed) * 0.38);
                         } else if (info.phase === 'dwell' || info.phase === 'before') {
-                            if (ctx.speedKmh > 25) score -= 30; // 列車停站中，使用者卻高速移動
+                            if (ctx.speedKmh > 40) score -= 48; else if (ctx.speedKmh > 25) score -= 30; // 列車停站中，使用者卻高速移動
                             else if (ctx.speedKmh < 5 && distExpKm < 0.6) score += 20; // 同在站內停靠
                         } else if (info.phase === 'after') {
                             if (ctx.speedKmh > 25) score -= 15;
@@ -2538,8 +2538,8 @@
                             if (diff > 12) timeFactor = Math.exp(-(diff - 12) / 15);
                         }
                         if (ev.type === 'pass') {
-                            if (myStop) score -= 38 * w * timeFactor;       // 高速通過它表定停靠的站
-                            else if (segmentPassesStation(info, st)) score += 14 * w; // 不停站通過，符合快車
+                            if (myStop) score -= 46 * w * timeFactor;       // 高速通過它表定停靠的站
+                            else if (segmentPassesStation(info, st)) score += 20 * w; // 不停站通過，符合快車
                         } else if (ev.type === 'stop') {
                             if (myStop) score += 22 * w * timeFactor;       // 在它停靠的站停下來
                             else if (segmentPassesStation(info, st)) score -= 22 * w; // 在它不停的站停下來
