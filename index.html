@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224m</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224n</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -836,6 +836,12 @@
                 <button type="button" class="style25d-btn" data-style25d="gray">灰階</button>
                 <button type="button" class="style25d-btn" data-style25d="light">光影加強</button>
                 <button type="button" class="style25d-btn" data-style25d="satellite">衛星圖</button>
+            </div>
+        </div>
+        <div class="api-panel">
+            <div class="api-panel-title">
+                <span>開啟即偵測</span>
+                <button type="button" id="autoLocateBtn" class="btn-api-toggle">開啟即偵測：開</button>
             </div>
         </div>
         <!-- 到站警示設定（預設關閉） -->
@@ -1404,6 +1410,12 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
+        const autoLocateBtn = document.getElementById('autoLocateBtn');
+        let autoLocateOn = localStorage.getItem('auto_locate_on') !== '0';
+        function updateAutoLocateUI() { autoLocateBtn.textContent = autoLocateOn ? '開啟即偵測：開' : '開啟即偵測：關'; }
+        autoLocateBtn.addEventListener('click', () => { autoLocateOn = !autoLocateOn; localStorage.setItem('auto_locate_on', autoLocateOn ? '1' : '0'); updateAutoLocateUI(); });
+        updateAutoLocateUI();
+        if (autoLocateOn) setTimeout(() => locateBtn.click(), 600);
         const editApiBtn = document.getElementById('editApiBtn');
         function setCredLocked(locked) {
             tdxClientIdInput.disabled = locked;
