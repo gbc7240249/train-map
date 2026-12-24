@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bo</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bp</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1064,7 +1064,8 @@
         function estimateTrainPos(t) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + now.getSeconds()/60;
-            const delay = (traLiveDelays[t.trainNo] && traLiveDelays[t.trainNo].delayTime) || 0;
+            const lv = traLiveDelays[t.trainNo] || {};
+            const delay = lv.delayTime || 0;
             const stops = t.stops;
             if (!stops.length) return null;
             const firstDep = (stops[0].depMin != null ? stops[0].depMin : stops[0].arrMin) + delay;
@@ -1082,7 +1083,13 @@
                     const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
                     const nc = traStations.find(x => String(x.id) === String(nx.stationId));
                     if (nc && nowMin > dep && nowMin < nArr) {
-                        const f = (nowMin-dep)/(nArr-dep);
+                        let f = (nowMin-dep)/(nArr-dep);
+                        // 即時看板錨點：列車已回報在下一站之後，位置至少推進到該站
+                        if (lv.stationId) {
+                            const li = stops.findIndex(x => String(x.stationId) === String(lv.stationId));
+                            if (li > i+1) f = 1;
+                            else if (li === i+1) f = Math.max(f, 0.92);
+                        }
                         const tp = alongTrackPos(coord, nc, f);
                         return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
                             seg:st.stationName+' → '+nx.stationName, delay, heading:(Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
