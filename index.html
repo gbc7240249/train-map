@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224di</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dj</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1108,7 +1108,7 @@
             }
             followTrainNo = t.trainNo; followTrainPos = pos; loadTrackShapes();
             isAutoFollow = true; updateFollowButtonUI(); applyZoomLock();
-            if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?19:16.5, pitch:is25D?68:0, duration:900 });
+            if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?19:15, pitch:is25D?68:0, duration:900 });
             updateFollowBanner();
             return null;
         }
