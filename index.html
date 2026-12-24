@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bs</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bt</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3958,7 +3958,7 @@
                 if (Math.abs(diffLat) > 0.0000001 || Math.abs(diffLng) > 0.0000001) {
                     currentLat += diffLat * 0.15;
                     currentLng += diffLng * 0.15;
-                    userMarker.setLngLat([currentLng, currentLat]);
+                    if (!followTrainNo) userMarker.setLngLat([currentLng, currentLat]);
                     updateAccuracyGeoJSON();
                 }
             }
