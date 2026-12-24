@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224am</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224an</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -834,6 +834,11 @@
                 <button type="button" class="glow-swatch" data-glow="#ffffff" style="background:#ffffff;" title="白"></button>
                 <input type="color" id="glowCustomColor" class="glow-custom" value="#2563eb" title="自訂色" />
                 <span style="font-size:0.8rem; color:#64748b;">自訂色</span>
+            </div>
+            <div class="glow-row">
+                <span style="font-size:0.8rem; color:#64748b;">透明度</span>
+                <input type="range" id="glowOpacity" min="0" max="100" value="80" style="flex:1;" />
+                <span id="glowOpacityVal" style="font-size:0.8rem; color:#64748b;">80%</span>
             </div>
         </div>
         <!-- 2.5D 樣式設定 -->
@@ -960,6 +965,7 @@
         let notifySignature = '';
         let trainGlowOn = localStorage.getItem('train_glow_on') !== 'off';
         let trainGlowColor = localStorage.getItem('train_glow_color') || '#2563eb';
+        let trainGlowOpacity = parseFloat(localStorage.getItem('train_glow_opacity') || '0.8');
         let headMode = localStorage.getItem('train_head_direction') === 'down' ? 'down' : 'up';
         // 平面朝向：north=朝北、south=朝南、actual=依實際行進方向
         let flatHeadingMode = ['north','south','actual'].includes(localStorage.getItem('train_flat_heading'))
@@ -1250,6 +1256,15 @@
             el.addEventListener('click', () => { trainGlowColor = el.dataset.glow; trainGlowOn = true; saveTrainGlow(); });
         });
         glowCustomColor.addEventListener('input', () => { trainGlowColor = glowCustomColor.value; trainGlowOn = true; saveTrainGlow(); });
+        const glowOpacityInput = document.getElementById('glowOpacity');
+        const glowOpacityVal = document.getElementById('glowOpacityVal');
+        glowOpacityInput.value = Math.round(trainGlowOpacity * 100);
+        glowOpacityVal.textContent = Math.round(trainGlowOpacity * 100) + '%';
+        glowOpacityInput.addEventListener('input', () => {
+            trainGlowOpacity = glowOpacityInput.value / 100;
+            glowOpacityVal.textContent = glowOpacityInput.value + '%';
+            localStorage.setItem('train_glow_opacity', String(trainGlowOpacity));
+        });
         updateTrainGlowUI();
         function updateStyle25dUI() {
             document.querySelectorAll('.style25d-btn').forEach(el => {
@@ -2242,7 +2257,7 @@
                             });
                             if (this.glowShell) {
                                 this.glowShell.visible = trainGlowOn;
-                                this.glowShellMat.color.set(trainGlowColor);
+                                this.glowShellMat.color.set(trainGlowColor); this.glowShellMat.opacity = trainGlowOpacity;
                             }
                         }
                         if (this.headLight) {
