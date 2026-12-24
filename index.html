@@ -1,3 +1,8 @@
+<!-- 列車即時偵測 v1224do 程式碼註解版
+  功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
+  跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
+  憑證：使用者設定輸入存localStorage，不寫入程式碼
+-->
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
@@ -1023,47 +1028,122 @@
         let isTdxSyncing = false;
         let bestTrainNo = null;
         let followTrainNo = null, followTrainPos = null, trainSearchQ = '';
+        /* ROUTE-START */
         const __trackPathCache = new Map();
-        function alongTrackPos(a, b, frac) {
-            if (typeof trackSegments === 'undefined' || !trackSegments.length) return null;
-            const key = a.lat.toFixed(4)+','+a.lng.toFixed(4)+'>'+b.lat.toFixed(4)+','+b.lng.toFixed(4);
-            let path = __trackPathCache.get(key);
-            if (!path) {
-                const pts = [];
-                const minLat=Math.min(a.lat,b.lat)-0.05,maxLat=Math.max(a.lat,b.lat)+0.05;
-                const minLng=Math.min(a.lng,b.lng)-0.05,maxLng=Math.max(a.lng,b.lng)+0.05;
-                const kx=111320*Math.cos(a.lat*Math.PI/180), ky=110540;
-                const ax=0,ay=0,bx=(b.lng-a.lng)*kx,by=(b.lat-a.lat)*ky;
-                const len2=bx*bx+by*by||1;
-                for (const seg of trackSegments) for (const pt of seg) {
-                    if (pt[0]<minLat||pt[0]>maxLat||pt[1]<minLng||pt[1]>maxLng) continue;
-                    const px=(pt[1]-a.lng)*kx, py=(pt[0]-a.lat)*ky;
-                    const t=(px*bx+py*by)/len2;
-                    const dist=Math.hypot(px-bx*t,py-by*t);
-                    if (dist<1200 && t>-0.02 && t<1.02) pts.push({lat:pt[0],lng:pt[1],t});
-                }
-                if (pts.length<10){ __trackPathCache.set(key,null); return null; }
-                pts.sort((x,y)=>x.t-y.t);
-                path=[{lat:a.lat,lng:a.lng,cum:0}];
-                for (const pt of pts){ const last=path[path.length-1];
-                    const d=getDistanceMeters(last.lat,last.lng,pt.lat,pt.lng);
-                    if (d>50 && d<3000) path.push({lat:pt.lat,lng:pt.lng,cum:last.cum+d}); }
-                const last=path[path.length-1];
-                path.push({lat:b.lat,lng:b.lng,cum:last.cum+getDistanceMeters(last.lat,last.lng,b.lat,b.lng)});
-                path.total=path[path.length-1].cum;
-                __trackPathCache.set(key,path);
+        let __trackGraph = null, __graphSrc = null;
+        function buildTrackGraph() {
+            const ids = new Map(), nodes = [];
+            const link = (i, j) => {
+                if (i === j) return;
+                const d = getDistanceMeters(nodes[i].lat, nodes[i].lng, nodes[j].lat, nodes[j].lng);
+                nodes[i].adj.push([j, d]); nodes[j].adj.push([i, d]);
+            };
+            const idOf = p => {
+                const k = p[0].toFixed(5) + ',' + p[1].toFixed(5);
+                let i = ids.get(k);
+                if (i === undefined) { i = nodes.length; ids.set(k, i); nodes.push({ lat: p[0], lng: p[1], adj: [] }); }
+                return i;
+            };
+            const ends = [];
+            for (const seg of trackSegments) {
+                let prev = null;
+                for (const p of seg) { const i = idOf(p); if (prev !== null) link(prev, i); prev = i; }
+                if (seg.length) ends.push(idOf(seg[0]), idOf(seg[seg.length - 1]));
             }
-            if (!path) return null;
-            const target=path.total*frac;
-            for (let i=1;i<path.length;i++) if (path[i].cum>=target){
-                const f=(target-path[i-1].cum)/((path[i].cum-path[i-1].cum)||1);
-                return {lat:path[i-1].lat+(path[i].lat-path[i-1].lat)*f, lng:path[i-1].lng+(path[i].lng-path[i-1].lng)*f};
+            // 接起相距 30m 內的線段端點（補小缺口，TDX Shape 需要）
+            const cell = n => Math.round(n.lat / 0.0005) + ':' + Math.round(n.lng / 0.0005);
+            const grid = new Map();
+            for (const i of new Set(ends)) {
+                const n = nodes[i], cy = Math.round(n.lat / 0.0005), cx = Math.round(n.lng / 0.0005);
+                for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++)
+                    for (const j of grid.get(y + ':' + x) || [])
+                        if (getDistanceMeters(n.lat, n.lng, nodes[j].lat, nodes[j].lng) < 30) link(i, j);
+                const k = cell(n); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i);
             }
-            return {lat:b.lat,lng:b.lng};
+            return nodes;
         }
-        function estimateTrainPos(t) {
+        // 兩站之間沿軌道的最短路徑；找不到回傳 null
+        function findTrackPath(a, b) {
+            if (__graphSrc !== trackSegments) { __graphSrc = trackSegments; __trackGraph = buildTrackGraph(); __trackPathCache.clear(); }
+            const key = a.lat.toFixed(4)+','+a.lng.toFixed(4)+'>'+b.lat.toFixed(4)+','+b.lng.toFixed(4);
+            if (__trackPathCache.has(key)) return __trackPathCache.get(key);
+            const nodes = __trackGraph;
+            const near = st => {
+                const out = new Map();
+                nodes.forEach((n, i) => {
+                    if (Math.abs(n.lat - st.lat) > 0.005 || Math.abs(n.lng - st.lng) > 0.005) return;
+                    const d = getDistanceMeters(st.lat, st.lng, n.lat, n.lng);
+                    if (d < 400) out.set(i, d);
+                });
+                return out;
+            };
+            const starts = near(a), goals = near(b);
+            const dist = new Map(), prev = new Map(), heap = [];
+            const push = (d, i) => {
+                let k = heap.push([d, i]) - 1;
+                while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= d) break; heap[k] = heap[p]; k = p; }
+                heap[k] = [d, i];
+            };
+            const pop = () => {
+                const top = heap[0], last = heap.pop();
+                if (heap.length) {
+                    let k = 0;
+                    for (;;) {
+                        let c = 2 * k + 1; if (c >= heap.length) break;
+                        if (c + 1 < heap.length && heap[c + 1][0] < heap[c][0]) c++;
+                        if (heap[c][0] >= last[0]) break;
+                        heap[k] = heap[c]; k = c;
+                    }
+                    heap[k] = last;
+                }
+                return top;
+            };
+            starts.forEach((d, i) => { dist.set(i, d * 3); push(d * 3, i); });
+            const straight = getDistanceMeters(a.lat, a.lng, b.lat, b.lng);
+            const limit = straight * 2.5 + 3000;
+            let best = null, bestCost = Infinity;
+            while (heap.length) {
+                const [d, i] = pop();
+                if (d > dist.get(i)) continue;
+                if (d >= bestCost || d > limit) break;
+                if (goals.has(i) && d + goals.get(i) * 3 < bestCost) { bestCost = d + goals.get(i) * 3; best = i; }
+                for (const [j, w] of nodes[i].adj) {
+                    const nd = d + w;
+                    if (!dist.has(j) || nd < dist.get(j)) { dist.set(j, nd); prev.set(j, i); push(nd, j); }
+                }
+            }
+            let path = null;
+            if (best !== null) {
+                path = [];
+                for (let i = best; i !== undefined; i = prev.get(i)) path.push({ lat: nodes[i].lat, lng: nodes[i].lng });
+                path.reverse();
+                let cum = 0;
+                path.forEach((p, k) => { if (k) cum += getDistanceMeters(path[k-1].lat, path[k-1].lng, p.lat, p.lng); p.cum = cum; });
+                path.total = cum;
+                if (path.length < 2 || !cum) path = null;
+            }
+            __trackPathCache.set(key, path);
+            return path;
+        }
+        function alongTrackPos(a, b, frac) {
+            if (!trackSegments.length) return null;
+            const path = findTrackPath(a, b);
+            if (!path) return null;
+            const target = path.total * frac;
+            let i = 1;
+            while (i < path.length - 1 && path[i].cum < target) i++;
+            const p = path[i-1], q = path[i];
+            const f = Math.max(0, Math.min(1, (target - p.cum) / ((q.cum - p.cum) || 1)));
+            return {
+                lat: p.lat + (q.lat - p.lat) * f,
+                lng: p.lng + (q.lng - p.lng) * f,
+                heading: (Math.atan2((q.lng - p.lng) * Math.cos(p.lat * Math.PI / 180), q.lat - p.lat) * 180 / Math.PI + 360) % 360
+            };
+        }
+        /* ROUTE-END */
+        function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
-            const nowMin = now.getHours()*60 + now.getMinutes() + now.getSeconds()/60;
+            const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
             const lv = traLiveDelays[t.trainNo] || {};
             const delay = lv.delayTime || 0;
             const stops = t.stops;
@@ -1090,9 +1170,9 @@
                             if (li > i+1) f = 1;
                             
                         }
-                        const tp = alongTrackPos(coord, nc, f);
+                        const tp = onTrack ? alongTrackPos(coord, nc, f) : null;
                         return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
-                            seg:st.stationName+' → '+nx.stationName, delay, heading:(Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
+                            seg:st.stationName+' → '+nx.stationName, delay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
                 }
             }
@@ -1101,18 +1181,19 @@
         function startFollowTrain(no) {
             const t = traTimetables.find(x => String(x.trainNo).replace(/^0+/,'') === String(no).replace(/^0+/,''));
             if (!t) return '查無此車次（今日時刻表）';
-            const pos = estimateTrainPos(t);
+            const pos = estimateTrainPos(t, true);
             if (!pos || !pos.running) {
                 const fmt = m => String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0');
                 return t.trainNo+'次 目前未行駛，表定 '+fmt(pos?pos.firstDep:0)+' 出發';
             }
             followTrainNo = t.trainNo; followTrainPos = pos; loadTrackShapes();
             isAutoFollow = true; updateFollowButtonUI(); applyZoomLock();
+            followAnimUntil = Date.now() + 950; window.__lastMark = null;
             if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17.5:15, pitch:is25D?68:0, duration:900 });
             updateFollowBanner();
             return null;
         }
-        function stopFollowTrain() { followTrainNo = null; followTrainPos = null; window.__followDisp = null;
+        function stopFollowTrain() { followTrainNo = null; followTrainPos = null;
             if (userMarker && currentLat !== null) userMarker.setLngLat([currentLng, currentLat]);
             updateFollowBanner(); }
         function updateFollowBanner() {
@@ -1879,13 +1960,19 @@
         }
 
         // 載入 TDX 台鐵路線線型（Shape），供列車貼著軌道跑；快取在本機
-        async function loadOsmTrack() {
+        let osmTrackLoaded = false, osmTrackPromise = null;
+        function loadOsmTrack() {
+            if (osmTrackLoaded) return Promise.resolve();
+            if (!osmTrackPromise) osmTrackPromise = fetchOsmTrack().finally(() => { osmTrackPromise = null; });
+            return osmTrackPromise;
+        }
+        async function fetchOsmTrack() {
             try {
-                const cached = localStorage.getItem('osm_track_v1');
-                if (cached) { const segs = JSON.parse(cached); if (segs.length) { trackSegments = segs; return; } }
+                const cached = localStorage.getItem('osm_track_v2');
+                if (cached) { const segs = JSON.parse(cached); if (segs.length) { trackSegments = segs; osmTrackLoaded = true; return; } }
             } catch(e) {}
             try {
-                const q = '[out:json][timeout:60];way["railway"~"rail|light_rail|subway|tram"](21.8,119.8,25.4,122.1);out geom;';
+                const q = '[out:json][timeout:60];way["railway"="rail"]["highspeed"!="yes"](21.8,119.8,25.4,122.1);out geom;';
                 const r = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q)});
                 const j = await r.json();
                 const segs = [];
@@ -1893,13 +1980,13 @@
                     if (el.geometry && el.geometry.length>1) segs.push(el.geometry.map(g=>[g.lat,g.lon]));
                 });
                 if (segs.length) {
-                    trackSegments = segs;
-                    try { localStorage.setItem('osm_track_v1', JSON.stringify(segs.map(seg=>seg.map(pt=>[Math.round(pt[0]*1e5)/1e5,Math.round(pt[1]*1e5)/1e5])))); } catch(e) {}
+                    trackSegments = segs; osmTrackLoaded = true;
+                    try { localStorage.removeItem('osm_track_v1'); localStorage.setItem('osm_track_v2', JSON.stringify(segs.map(seg=>seg.map(pt=>[Math.round(pt[0]*1e5)/1e5,Math.round(pt[1]*1e5)/1e5])))); } catch(e) {}
                 }
             } catch(e) { /* OSM抓不到維持TDX */ }
         }
         async function loadTrackShapes() {
-            loadOsmTrack();
+            await loadOsmTrack();
             if (trackSegments.length) return;
             try {
                 const cached = localStorage.getItem('tra_shape_v1');
@@ -3963,46 +4050,28 @@
             if (followTrainNo && map) {
                 const ft2 = traTimetables.find(x => x.trainNo === followTrainNo);
                 if (ft2) {
-                    if (!window.__followCache || Date.now()-window.__followCache.at > 16) {
-                        window.__followCache = { at: Date.now(), pos: estimateTrainPos(ft2) };
+                    const fp = estimateTrainPos(ft2, true);
+                    if (fp && fp.running) {
+                        followTrainPos = fp;
+                        updateMapTrainTag(fp.delay, followTrainNo);
+                        const stopped = fp.seg.includes('停靠中');
+                        const label = stopped ? '停靠：' + fp.seg.replace('停靠中','') + '站 月台' : fp.seg;
+                        const hd = document.getElementById('headingDisplay');
+                        if (hd) hd.textContent = label;
+                        const ll = document.getElementById('latLngDisplay');
+                        if (ll) ll.textContent = '座標：' + fp.lat.toFixed(5) + ', ' + fp.lng.toFixed(5);
+                        const ns = document.getElementById('nearestStationDisplay');
+                        if (ns) ns.textContent = stopped ? label : '區間：' + label;
+                        const last = window.__lastMark;
+                        if (!last || getDistanceMeters(last.lat, last.lng, fp.lat, fp.lng) > 0.3) {
+                            window.__lastMark = { lat: fp.lat, lng: fp.lng };
+                            if (userMarker) userMarker.setLngLat([fp.lng, fp.lat]);
+                            if (isAutoFollow && Date.now() >= followAnimUntil && !isUserInteracting() && dragUnlockTimer === null) {
+                                map.jumpTo({ center: [fp.lng, fp.lat] });
+                            }
+                        }
                     }
-                    const fp2 = window.__followCache.pos ? {...window.__followCache.pos} : null;
-                    if (fp2 && fp2.running) {
-                        let sn = snapToTrack(fp2.lat, fp2.lng);
-                        if (sn && sn.dist < 3000) { fp2.lat = sn.lat; fp2.lng = sn.lng; let b = sn.bearing; if (fp2.heading != null) { let d = Math.abs(((b - fp2.heading + 540) % 360) - 180); if (d > 90) b = (b + 180) % 360; } fp2.heading = b; }
-                        if (window.__lastSnap && getDistanceMeters(window.__lastSnap.lat,window.__lastSnap.lng,fp2.lat,fp2.lng) < 500) sn = window.__lastSnap;
-                        if (sn) window.__lastSnap = sn;
-                        if (sn && sn.dist < 3000) { fp2.lat = sn.lat; fp2.lng = sn.lng;
-                            let hb = sn.bearing;
-                            if (fp2.heading != null && Math.abs(((hb-fp2.heading+540)%360)-180) > 90) hb = (hb+180)%360;
-                            fp2.heading = hb; }
-                        if (!window.__followDisp) window.__followDisp = {lat:fp2.lat,lng:fp2.lng};
-                        if (getDistanceMeters(window.__followDisp.lat, window.__followDisp.lng, fp2.lat, fp2.lng) < 8) {
-                            fp2.lat = window.__followDisp.lat; fp2.lng = window.__followDisp.lng;
-                        }
-                        window.__followDisp.lat += (fp2.lat-window.__followDisp.lat)*0.6;
-                        window.__followDisp.lng += (fp2.lng-window.__followDisp.lng)*0.6;
-                        fp2.lat = window.__followDisp.lat; fp2.lng = window.__followDisp.lng;
-                        if (fp2.heading != null && !(fp2.seg && fp2.seg.includes('停靠中'))) {
-                            const rad = fp2.heading * Math.PI/180;
-                            fp2.lat += Math.cos(rad) * 120 / 110540;
-                            fp2.lng += Math.sin(rad) * 120 / (111320*Math.cos(fp2.lat*Math.PI/180));
-                        }
-                        followTrainPos = fp2;
-                        updateMapTrainTag(fp2.delay, followTrainNo);
-                        const hd=document.getElementById('headingDisplay');
-                        if (hd && fp2.seg) hd.textContent = fp2.seg.includes('停靠中') ? '停靠：'+fp2.seg.replace('停靠中','')+'站 月台' : fp2.seg;
-                        const ll=document.getElementById('latLngDisplay');
-                        if (ll) ll.textContent = '座標：'+fp2.lat.toFixed(5)+', '+fp2.lng.toFixed(5);
-                        const ns=document.getElementById('nearestStationDisplay');
-                        if (ns && fp2.seg) ns.textContent = fp2.seg.includes('停靠中') ? '停靠：'+fp2.seg.replace('停靠中','')+'站 月台' : '區間：'+fp2.seg;
-                        if (userMarker && (!window.__lastMark || getDistanceMeters(window.__lastMark.lat,window.__lastMark.lng,fp2.lat,fp2.lng)>2)) {
-                            window.__lastMark={lat:fp2.lat,lng:fp2.lng};
-                            userMarker.setLngLat([fp2.lng, fp2.lat]);
-                        }
-                        if (isAutoFollow && !(fp2.seg && fp2.seg.includes('停靠中'))) { const c = map.getCenter();
-                            map.jumpTo({ center:[fp2.lng, fp2.lat], padding:{top:0,bottom:0,left:0,right:0} }); }
-                    } }
+                }
             }
             if (currentLat !== null && targetLat !== null && userMarker) {
                 const dispLat = snappedTarget ? snappedTarget.lat : targetLat;
@@ -4068,8 +4137,7 @@
                                 : { top: 0, bottom: 0, left: 0, right: 0 }
                         };
                         if (followTrainNo) {
-                            const ft = traTimetables.find(x => x.trainNo === followTrainNo);
-                            if (ft) { const fp = estimateTrainPos(ft); if (fp && fp.running) { followTrainPos = fp; opts.center = [fp.lng, fp.lat]; } }
+                            if (isAutoFollow && followTrainPos) opts.center = [followTrainPos.lng, followTrainPos.lat];
                         } else if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
                         map.jumpTo(opts);
                         lastCamLat = currentLat; lastCamLng = currentLng;
