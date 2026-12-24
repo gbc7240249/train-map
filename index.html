@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bm</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bn</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1105,7 +1105,7 @@
             updateFollowBanner();
             return null;
         }
-        function stopFollowTrain() { followTrainNo = null; followTrainPos = null; window.__followLast = 0;
+        function stopFollowTrain() { followTrainNo = null; followTrainPos = null; window.__followDisp = null;
             if (userMarker && currentLat !== null) userMarker.setLngLat([currentLng, currentLat]);
             updateFollowBanner(); }
         function updateFollowBanner() {
@@ -3920,8 +3920,7 @@
         }, 5000);
 
         function renderLoop() {
-            if (followTrainNo && map && (!window.__followLast || Date.now()-window.__followLast > 500)) {
-                window.__followLast = Date.now();
+            if (followTrainNo && map) {
                 const ft2 = traTimetables.find(x => x.trainNo === followTrainNo);
                 if (ft2) { const fp2 = estimateTrainPos(ft2);
                     if (fp2 && fp2.running) {
@@ -3930,6 +3929,10 @@
                             let hb = sn.bearing;
                             if (fp2.heading != null && Math.abs(((hb-fp2.heading+540)%360)-180) > 90) hb = (hb+180)%360;
                             fp2.heading = hb; }
+                        if (!window.__followDisp) window.__followDisp = {lat:fp2.lat,lng:fp2.lng};
+                        window.__followDisp.lat += (fp2.lat-window.__followDisp.lat)*0.08;
+                        window.__followDisp.lng += (fp2.lng-window.__followDisp.lng)*0.08;
+                        fp2.lat = window.__followDisp.lat; fp2.lng = window.__followDisp.lng;
                         followTrainPos = fp2;
                         updateMapTrainTag(fp2.delay, followTrainNo);
                         if (userMarker) userMarker.setLngLat([fp2.lng, fp2.lat]);
