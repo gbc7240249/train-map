@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bu</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bv</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2311,10 +2311,19 @@
                                     hl.position.set(x,2.0,11.22); g.add(hl);
                                 });
                             }
+                            [-0.7,0.7].forEach(x => {
+                                const strip = new THREE.Mesh(new THREE.BoxGeometry(.55,.18,17), dark);
+                                strip.position.set(x,4.0,0); g.add(strip);
+                            });
                             g.position.z = z; return g;
                         };
                         train.add(car(32,true)); train.add(car(11,false));
                         train.add(car(-10,false)); train.add(car(-31,false));
+                        [-.85,.85].forEach(x => {
+                            const tl = new THREE.Mesh(new THREE.BoxGeometry(.5,.25,.1),
+                                new THREE.MeshStandardMaterial({color:0xff2222, emissive:0xcc0000}));
+                            tl.position.set(x,2.0,-41.1); train.add(tl);
+                        });
                         this.train = train; this.scene.add(train);
                         const gc=document.createElement('canvas'); gc.width=gc.height=128;
                         const gx=gc.getContext('2d');
