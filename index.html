@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224ep 程式碼註解版
+<!-- 列車即時偵測 v1224eq 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ep</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224eq</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1722,7 +1722,7 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
-        document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('selected', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('selected',b.dataset.daynight===dayNight)); if (window.__map) { window.__map.setStyle('https://tiles.openfreemap.org/styles/liberty'); } }); });
+        document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('selected', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('selected',b.dataset.daynight===dayNight)); if (window.__map) { window.__map.setStyle(isNightNow()?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty'); } }); });
         const autoLocateBtn = document.getElementById('autoLocateBtn');
         let autoLocateOn = localStorage.getItem('auto_locate_on') !== '0';
         function updateAutoLocateUI() { autoLocateBtn.textContent = autoLocateOn ? '開啟即偵測：開' : '開啟即偵測：關'; }
@@ -2305,7 +2305,7 @@
                 map = window.__map = new maplibregl.Map({
                     container: 'map',
                     // 向量底圖（OpenFreeMap Liberty，OSM 資料、免費免金鑰，內建 3D 建築擠出）
-                    style: 'https://tiles.openfreemap.org/styles/liberty',
+                    style: isNightNow() ? 'https://tiles.openfreemap.org/styles/fiord' : 'https://tiles.openfreemap.org/styles/liberty',
                     center: [lng, lat],
                     zoom: 15,
                     pitch: currentPitch,
@@ -2647,7 +2647,7 @@
                         map.setPaintProperty('building-3d', 'fill-extrusion-color', '#ffffff');
                         map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.95);
                         try { map.setLight({ anchor:'map', color:'#fbbf24', intensity:0.35, position:[1.2,210,35] }); } catch(e) {}
-                        map.getStyle().layers.forEach(l=>{ try{ if(l.type==='background') map.setPaintProperty(l.id,'background-color','#1e293b'); if(l.type==='fill' && l.id!=='building') map.setPaintProperty(l.id,'fill-color','#243044'); if(l.type==='line') map.setPaintProperty(l.id,'line-color','#475569'); }catch(e){} if(l.type==='symbol'){ try{ map.setPaintProperty(l.id,'text-color','#e5e7eb'); map.setPaintProperty(l.id,'text-halo-color','#111827'); map.setPaintProperty(l.id,'text-halo-width',1); }catch(e){} } });
+                        map.getStyle().layers.forEach(l=>{ if(l.type==='symbol'){ try{ map.setPaintProperty(l.id,'text-color','#e5e7eb'); map.setPaintProperty(l.id,'text-halo-color','#111827'); map.setPaintProperty(l.id,'text-halo-width',1); }catch(e){} } });
                     } else if (style25d === 'gray') { try{ map.setPaintProperty('building-3d','fill-extrusion-pattern',null); }catch(e){}
                         map.setPaintProperty('building-3d', 'fill-extrusion-color', 'hsl(35,8%,85%)');
                         map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.8);
@@ -2720,7 +2720,7 @@
                     if (map.getLayer('building-3d')) { applyStyle25d(); return; }
                     styleFallbackDone = false;
                     mapLoaded = false;
-                    map.setStyle('https://tiles.openfreemap.org/styles/liberty');
+                    map.setStyle(isNightNow()?'https://tiles.openfreemap.org/styles/fiord':'https://tiles.openfreemap.org/styles/liberty');
                     map.once('style.load', () => {
                         mapLoaded = true;
                         ensureOverlayLayers();
