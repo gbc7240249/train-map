@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224cg</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ch</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1877,7 +1877,27 @@
         }
 
         // 載入 TDX 台鐵路線線型（Shape），供列車貼著軌道跑；快取在本機
+        async function loadOsmTrack() {
+            try {
+                const cached = localStorage.getItem('osm_track_v1');
+                if (cached) { const segs = JSON.parse(cached); if (segs.length) { trackSegments = segs; return; } }
+            } catch(e) {}
+            try {
+                const q = '[out:json][timeout:60];way["railway"~"rail|light_rail|subway|tram"](21.8,119.8,25.4,122.1);out geom;';
+                const r = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q)});
+                const j = await r.json();
+                const segs = [];
+                (j.elements||[]).forEach(el => {
+                    if (el.geometry && el.geometry.length>1) segs.push(el.geometry.map(g=>[g.lat,g.lon]));
+                });
+                if (segs.length) {
+                    trackSegments = segs;
+                    try { localStorage.setItem('osm_track_v1', JSON.stringify(segs.map(seg=>seg.map(pt=>[Math.round(pt[0]*1e5)/1e5,Math.round(pt[1]*1e5)/1e5])))); } catch(e) {}
+                }
+            } catch(e) { /* OSM抓不到維持TDX */ }
+        }
         async function loadTrackShapes() {
+            loadOsmTrack();
             if (trackSegments.length) return;
             try {
                 const cached = localStorage.getItem('tra_shape_v1');
