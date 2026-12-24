@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ax</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ay</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1020,7 +1020,65 @@
         let traLiveDelays = {}; // { [trainNo]: { delayTime, stationId, stationName, updateTime } }
         let lastLiveBoardFetch = 0;
         let isTdxSyncing = false;
-        let bestTrainNo = null; // 目前推測/鎖定搭乘車次（附近列車面板 pill 共用）
+        let bestTrainNo = null;
+        let followTrainNo = null, followTrainPos = null, trainSearchQ = '';
+        function estimateTrainPos(t) {
+            const now = new Date();
+            const nowMin = now.getHours()*60 + now.getMinutes() + now.getSeconds()/60;
+            const delay = (traLiveDelays[t.trainNo] && traLiveDelays[t.trainNo].delayTime) || 0;
+            const stops = t.stops;
+            if (!stops.length) return null;
+            const firstDep = (stops[0].depMin != null ? stops[0].depMin : stops[0].arrMin) + delay;
+            const lastArr = (stops[stops.length-1].arrMin != null ? stops[stops.length-1].arrMin : stops[stops.length-1].depMin) + delay;
+            if (nowMin < firstDep || nowMin > lastArr) return { running:false, firstDep, lastArr, delay };
+            for (let i=0;i<stops.length;i++) {
+                const st = stops[i];
+                const arr = (st.arrMin != null ? st.arrMin : st.depMin) + delay;
+                const dep = (st.depMin != null ? st.depMin : st.arrMin) + delay;
+                const coord = traStations.find(x => String(x.id) === String(st.stationId));
+                if (!coord) continue;
+                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay };
+                if (i+1 < stops.length) {
+                    const nx = stops[i+1];
+                    const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
+                    const nc = traStations.find(x => String(x.id) === String(nx.stationId));
+                    if (nc && nowMin > dep && nowMin < nArr) {
+                        const f = (nowMin-dep)/(nArr-dep);
+                        return { running:true, lat:coord.lat+(nc.lat-coord.lat)*f, lng:coord.lng+(nc.lng-coord.lng)*f,
+                            seg:st.stationName+' → '+nx.stationName, delay };
+                    }
+                }
+            }
+            return { running:false, firstDep, lastArr, delay };
+        }
+        function startFollowTrain(no) {
+            const t = traTimetables.find(x => String(x.trainNo).replace(/^0+/,'') === String(no).replace(/^0+/,''));
+            if (!t) return '查無此車次（今日時刻表）';
+            const pos = estimateTrainPos(t);
+            if (!pos || !pos.running) {
+                const fmt = m => String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(Math.floor(m%60)).padStart(2,'0');
+                return t.trainNo+'次 目前未行駛，表定 '+fmt(pos?pos.firstDep:0)+' 出發';
+            }
+            followTrainNo = t.trainNo; followTrainPos = pos;
+            isAutoFollow = false; updateFollowButtonUI();
+            if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17.5:15, pitch:is25D?68:0, duration:900 });
+            updateFollowBanner();
+            return null;
+        }
+        function stopFollowTrain() { followTrainNo = null; followTrainPos = null; updateFollowBanner(); }
+        function updateFollowBanner() {
+            let b = document.getElementById('followBanner');
+            if (!b) {
+                b = document.createElement('div'); b.id='followBanner';
+                b.style.cssText='position:fixed;top:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#1e293b;color:#fff;padding:8px 14px;border-radius:999px;font-size:.85rem;display:none;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.35);';
+                document.body.appendChild(b);
+            }
+            if (followTrainNo) {
+                b.style.display='flex';
+                b.innerHTML = '跟車中：'+followTrainNo+'次 <button type="button" id="followBackBtn" style="background:#2563eb;color:#fff;border:0;border-radius:999px;padding:4px 12px;">回到自己</button>';
+                document.getElementById('followBackBtn').addEventListener('click', () => { stopFollowTrain(); locateBtn.click(); });
+            } else b.style.display='none';
+        } // 目前推測/鎖定搭乘車次（附近列車面板 pill 共用）
 
         // UI 元素
         const settingsBtn = document.getElementById('settingsBtn');
@@ -3678,7 +3736,15 @@
             document.querySelectorAll('.sheet-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
             sheetBody.innerHTML = tab === 'stations'
                 ? `<input id="stSearch" class="st-search" placeholder="搜尋車站名稱（手動選站）" value="${searchQ}"><div id="listBox"></div>`
+                : tab === 'trains'
+                ? `<div style="display:flex;gap:6px;"><input id="trainSearch" class="st-search" placeholder="輸入車次跟車（例：426）" value="${trainSearchQ}" style="flex:1;"><button type="button" id="trainSearchBtn" class="btn-api-toggle">跟車</button></div><div id="trainSearchMsg" class="row-m"></div><div id="listBox"></div>`
                 : '<div id="listBox"></div>';
+            const tsBtn = document.getElementById('trainSearchBtn');
+            if (tsBtn) tsBtn.addEventListener('click', () => {
+                trainSearchQ = document.getElementById('trainSearch').value.trim();
+                const err = startFollowTrain(trainSearchQ);
+                document.getElementById('trainSearchMsg').textContent = err || ('已跟車 '+followTrainNo+'次');
+            });
             const inp = document.getElementById('stSearch');
             if (inp) inp.addEventListener('input', e => { searchQ = e.target.value.trim(); renderSheet(); });
             openSheet();
@@ -3737,19 +3803,16 @@
                         <div class="row-m">表定 ${tm(b) || '—'}${est ? ' · 預估 ' + est : ''} ${delayPill(b.DelayTime)}</div></div></div>`;
                 }).join('');
             } else {
-                if (targetLat === null) { box.innerHTML = '<div class="sheet-empty">請先按「現在位置」定位</div>'; return; }
-                const rows = traLiveList.map(t => {
-                    const st = traStations.find(s => s.id === t.stationId);
-                    const info = traTimetables.find(x => x.trainNo === t.trainNo);
-                    return { ...t, stName: st ? st.name : t.stationName,
-                        dist: st ? getDistanceMeters(targetLat, targetLng, st.lat, st.lng) : Infinity,
-                        type: t.typeName || (info ? info.trainType : ''), end: t.endName || (info ? info.destName : '') };
-                }).filter(t => t.dist < 35000).sort((a, b) => a.dist - b.dist).slice(0, 18);
-                box.innerHTML = rows.length ? rows.map(t => `
-                    <div class="row"><div class="row-no">${t.trainNo}</div><div class="row-main">
-                        <div class="row-t">${t.type} → ${t.end}${t.trainNo === bestTrainNo ? '<span class="pill">推測搭乘</span>' : ''}</div>
-                        <div class="row-m">約在 ${t.stName || '—'} · ${(t.dist / 1000).toFixed(1)} km ${delayPill(t.delay)}</div></div></div>`).join('')
-                    : `<div class="sheet-empty">${traLiveList.length ? '35 公里內沒有運行中列車' : '尚無列車即時位置資料，請稍候或按「更新誤點」'}</div>`;
+                const rows = traTimetables.map(t => ({ t, pos: estimateTrainPos(t) }))
+                    .filter(r => r.pos && r.pos.running)
+                    .map(r => ({ ...r, dist: targetLat !== null ? getDistanceMeters(targetLat, targetLng, r.pos.lat, r.pos.lng) : Infinity }))
+                    .sort((a,b) => a.dist-b.dist).slice(0, 30);
+                box.innerHTML = rows.length ? rows.map(r => `
+                    <div class="row click" data-follow="${r.t.trainNo}"><div class="row-no">${r.t.trainNo}</div><div class="row-main">
+                        <div class="row-t">${r.t.trainType||''} → ${r.t.destName||''}${r.t.trainNo===bestTrainNo?'<span class="pill">推測搭乘</span>':''}</div>
+                        <div class="row-m">${r.pos.seg} · ${isFinite(r.dist)?(r.dist/1000).toFixed(1)+' km · ':''}${delayPill(r.pos.delay)}</div></div></div>`).join('')
+                    : '<div class="sheet-empty">目前沒有行駛中列車資料，請稍候同步</div>';
+                box.querySelectorAll('[data-follow]').forEach(el => el.addEventListener('click', () => startFollowTrain(el.dataset.follow)));
             }
         }
 
@@ -3878,7 +3941,10 @@
                                 ? { top: 0, bottom: 0, left: 0, right: 0 }
                                 : { top: 0, bottom: 0, left: 0, right: 0 }
                         };
-                        if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
+                        if (followTrainNo) {
+                            const ft = traTimetables.find(x => x.trainNo === followTrainNo);
+                            if (ft) { const fp = estimateTrainPos(ft); if (fp && fp.running) { followTrainPos = fp; opts.center = [fp.lng, fp.lat]; } }
+                        } else if (isAutoFollow && currentLat !== null) opts.center = [currentLng, currentLat];
                         map.jumpTo(opts);
                         lastCamLat = currentLat; lastCamLng = currentLng;
                         lastCamPitch = currentPitch; lastCamBearing = currentBearing;
