@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bw</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bx</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3946,7 +3946,7 @@
                     const fp2 = window.__followCache.pos ? {...window.__followCache.pos} : null;
                     if (fp2 && fp2.running) {
                         const sn = snapToTrack(fp2.lat, fp2.lng);
-                        if (sn && sn.dist < 600) { fp2.lat = sn.lat; fp2.lng = sn.lng;
+                        if (sn && sn.dist < 3000) { fp2.lat = sn.lat; fp2.lng = sn.lng;
                             let hb = sn.bearing;
                             if (fp2.heading != null && Math.abs(((hb-fp2.heading+540)%360)-180) > 90) hb = (hb+180)%360;
                             fp2.heading = hb; }
