@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224p</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224q</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2536,7 +2536,7 @@
                     const stopByStation = new Map(train.stops.map(s => [String(s.stationId), s]));
                     for (const ev of ctx.events) {
                         const ageMin = (obs.nowMs - ev.atMs) / 60000;
-                        const decay = Math.exp(-ageMin / 10);
+                        const decay = Math.exp(-ageMin / 20);
                         const w = (ev.weight || 1) * decay;
                         if (w < 0.03) continue;
                         const st = stationById.get(String(ev.stationId));
@@ -2550,8 +2550,8 @@
                             if (diff > 12) timeFactor = Math.exp(-(diff - 12) / 15);
                         }
                         if (ev.type === 'pass') {
-                            if (myStop) score -= 46 * w * timeFactor;       // 高速通過它表定停靠的站
-                            else if (segmentPassesStation(info, st)) score += 20 * w; // 不停站通過，符合快車
+                            if (myStop) score -= 60 * w * timeFactor;       // 高速通過它表定停靠的站
+                            else if (segmentPassesStation(info, st)) score += 26 * w; // 不停站通過，符合快車
                         } else if (ev.type === 'stop') {
                             if (myStop) score += 22 * w * timeFactor;       // 在它停靠的站停下來
                             else if (segmentPassesStation(info, st)) score -= 22 * w; // 在它不停的站停下來
