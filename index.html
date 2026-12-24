@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224u</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224v</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2404,7 +2404,10 @@
                     let path = trackPathCache.get(key);
                     if (!path) {
                         const pts = [];
+                        const minLat = Math.min(a.lat,b.lat)-0.05, maxLat = Math.max(a.lat,b.lat)+0.05;
+                        const minLng = Math.min(a.lng,b.lng)-0.05, maxLng = Math.max(a.lng,b.lng)+0.05;
                         for (const seg of trackSegs) for (const pt of seg) {
+                            if (pt[0]<minLat||pt[0]>maxLat||pt[1]<minLng||pt[1]>maxLng) continue;
                             const ps = pointSegmentKm(pt[0], pt[1], a.lat, a.lng, b.lat, b.lng);
                             if (ps.distKm < 3 && ps.t > -0.02 && ps.t < 1.02) pts.push({lat:pt[0],lng:pt[1],t:ps.t});
                         }
@@ -2419,7 +2422,7 @@
                         let total = 0; path[0].cum = 0;
                         for (let i=1;i<path.length;i++){ total += distM(path[i-1].lat,path[i-1].lng,path[i].lat,path[i].lng); path[i].cum = total; }
                         path.total = total;
-                        if (trackPathCache.size > 300) trackPathCache.clear();
+                        
                         trackPathCache.set(key, path);
                     }
                     if (!path) return null;
@@ -2490,7 +2493,7 @@
                                         lat: a.lat + (b.lat - a.lat) * info.frac,
                                         lng: a.lng + (b.lng - a.lng) * info.frac
                                     };
-                                    const te = trackExpected(a, b, info.frac);
+                                    const te = info.segLenKm > 15 ? trackExpected(a, b, info.frac) : null;
                                     if (te) info.expected = te;
                                     info.segLenKm = distM(a.lat, a.lng, b.lat, b.lng) / 1000;
                                     info.segBearing = bearingDeg(a.lat, a.lng, b.lat, b.lng);
