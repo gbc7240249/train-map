@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224i</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224j</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2457,8 +2457,20 @@
                 }
 
                 function scoreTrain(train, obs, ctx) {
-                    const { delay, source } = effectiveDelay(train);
-                    const info = segmentInfo(train, obs.nowMin, delay);
+                    let { delay, source } = effectiveDelay(train);
+                    let info = segmentInfo(train, obs.nowMin, delay);
+                    // 誤點未知/不準時，以位置最佳吻合的誤點為準（小罰分），避免快車被排除
+                    if (info && info.expected) {
+                        let bestD = distM(obs.lat, obs.lng, info.expected.lat, info.expected.lng);
+                        if (bestD > 3000) {
+                            for (const off of [-20,-15,-10,-5,5,10,15,20,25,30]) {
+                                const inf2 = segmentInfo(train, obs.nowMin, delay + off);
+                                if (!inf2 || !inf2.expected) continue;
+                                const d2 = distM(obs.lat, obs.lng, inf2.expected.lat, inf2.expected.lng) + Math.abs(off) * 150;
+                                if (d2 < bestD) { bestD = d2; info = inf2; delay = delay + off; }
+                            }
+                        }
+                    }
                     if (!info || !info.expected) return null;
                     const inWindow = info.nowMin >= info.firstDep - 30 && info.nowMin <= info.lastArr + 30;
                     if (!inWindow && train.trainNo !== lockedTrainNo) return null;
@@ -2491,7 +2503,7 @@
                         if (info.phase === 'segment' && info.segAvgSpeedKmh) {
                             const profile = 0.55 + 0.65 * Math.sqrt(Math.sin(Math.PI * clamp(info.frac, 0.02, 0.98)));
                             const expectedSpeed = info.segAvgSpeedKmh * profile;
-                            score -= Math.min(20, Math.abs(ctx.speedKmh - expectedSpeed) * 0.22);
+                            score -= Math.min(26, Math.abs(ctx.speedKmh - expectedSpeed) * 0.38);
                         } else if (info.phase === 'dwell' || info.phase === 'before') {
                             if (ctx.speedKmh > 25) score -= 30; // 列車停站中，使用者卻高速移動
                             else if (ctx.speedKmh < 5 && distExpKm < 0.6) score += 20; // 同在站內停靠
@@ -2542,9 +2554,9 @@
                         const lst = stationById.get(String(lv.stationId));
                         if (lst) {
                             const dKm = distM(obs.lat, obs.lng, lst.lat, lst.lng) / 1000;
-                            if (dKm < 2) score += 6;
-                            else if (dKm < 10) score += 3;
-                            else if (dKm > 40) score -= 4;
+                            if (dKm < 2) score += 12;
+                            else if (dKm < 10) score += 6;
+                            else if (dKm > 40) score -= 8;
                         }
                     }
 
