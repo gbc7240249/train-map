@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bq</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224br</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1047,7 +1047,7 @@
                 path=[{lat:a.lat,lng:a.lng,cum:0}];
                 for (const pt of pts){ const last=path[path.length-1];
                     const d=getDistanceMeters(last.lat,last.lng,pt.lat,pt.lng);
-                    if (d>200 && d<3000) path.push({lat:pt.lat,lng:pt.lng,cum:last.cum+d}); }
+                    if (d>50 && d<3000) path.push({lat:pt.lat,lng:pt.lng,cum:last.cum+d}); }
                 const last=path[path.length-1];
                 path.push({lat:b.lat,lng:b.lng,cum:last.cum+getDistanceMeters(last.lat,last.lng,b.lat,b.lng)});
                 path.total=path[path.length-1].cum;
@@ -3932,13 +3932,13 @@
                 if (ft2) { const fp2 = estimateTrainPos(ft2);
                     if (fp2 && fp2.running) {
                         const sn = snapToTrack(fp2.lat, fp2.lng);
-                        if (sn && sn.dist < 300) { fp2.lat = sn.lat; fp2.lng = sn.lng;
+                        if (sn && sn.dist < 600) { fp2.lat = sn.lat; fp2.lng = sn.lng;
                             let hb = sn.bearing;
                             if (fp2.heading != null && Math.abs(((hb-fp2.heading+540)%360)-180) > 90) hb = (hb+180)%360;
                             fp2.heading = hb; }
                         if (!window.__followDisp) window.__followDisp = {lat:fp2.lat,lng:fp2.lng};
-                        window.__followDisp.lat += (fp2.lat-window.__followDisp.lat)*0.08;
-                        window.__followDisp.lng += (fp2.lng-window.__followDisp.lng)*0.08;
+                        window.__followDisp.lat += (fp2.lat-window.__followDisp.lat)*0.25;
+                        window.__followDisp.lng += (fp2.lng-window.__followDisp.lng)*0.25;
                         fp2.lat = window.__followDisp.lat; fp2.lng = window.__followDisp.lng;
                         followTrainPos = fp2;
                         updateMapTrainTag(fp2.delay, followTrainNo);
