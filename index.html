@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224dq 程式碼註解版
+<!-- 列車即時偵測 v1224dr 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -611,6 +611,7 @@
             top: 30px;
             transform: translateY(-50%);
         }
+        .gmap-marker-wrap.hide-dot .gmap-dot { display: none; }
         /* 車站標記（名稱標籤保持正向可讀） */
         .station-marker {
             display: flex;
@@ -718,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dq</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dr</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1141,30 +1142,44 @@
             };
         }
         /* ROUTE-END */
-        // u=區間時間比例，回傳距離比例；加減速各約1分鐘（短區間取25%）
+        // u=區間時間比例，回傳距離比例；起步短加速、中段定速、進站長減速，時間到剛好停靠
         function speedProfile(u, durMin) {
-            const r = Math.min(1 / durMin, 0.25), k = 2 * r * (1 - r);
-            if (u < r) return u * u / k;
-            if (u > 1 - r) return 1 - (1 - u) * (1 - u) / k;
-            return (u - r / 2) / (1 - r);
+            const a = Math.min(0.75 / durMin, 0.2), d = Math.min(2 / durMin, 0.45);
+            const v = 1 / (1 - (a + d) / 2);   // 中段速度（相對平均速度）
+            if (u < a) return v * u * u / (2 * a);
+            if (u > 1 - d) return 1 - v * (1 - u) * (1 - u) / (2 * d);
+            return v * (u - a / 2);
+        }
+        // 跟車用誤點：TDX 更新時漸進調整（列車放慢或加快），不瞬間跳位、不倒退
+        let followDelayState = null;
+        function followDelay(no, target) {
+            const now = Date.now(), s = followDelayState;
+            if (!s || s.no !== no || now - s.at > 60000) followDelayState = { no, value: target, at: now };
+            else {
+                const step = (now - s.at) / 60000 * 0.5;
+                s.value += Math.max(-step, Math.min(step, target - s.value));
+                s.at = now;
+            }
+            return followDelayState.value;
         }
         function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
             const lv = traLiveDelays[t.trainNo] || {};
-            const delay = lv.delayTime || 0;
+            const tdxDelay = lv.delayTime || 0;
+            const delay = onTrack ? followDelay(t.trainNo, tdxDelay) : tdxDelay;
             const stops = t.stops;
             if (!stops.length) return null;
             const firstDep = (stops[0].depMin != null ? stops[0].depMin : stops[0].arrMin) + delay;
             const lastArr = (stops[stops.length-1].arrMin != null ? stops[stops.length-1].arrMin : stops[stops.length-1].depMin) + delay;
-            if (nowMin < firstDep || nowMin > lastArr) return { running:false, firstDep, lastArr, delay };
+            if (nowMin < firstDep || nowMin > lastArr) return { running:false, firstDep, lastArr, delay: tdxDelay };
             for (let i=0;i<stops.length;i++) {
                 const st = stops[i];
                 const arr = (st.arrMin != null ? st.arrMin : st.depMin) + delay;
                 const dep = (st.depMin != null ? st.depMin : st.arrMin) + delay;
                 const coord = traStations.find(x => String(x.id) === String(st.stationId));
                 if (!coord) continue;
-                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay, heading: followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0 };
+                if (nowMin >= arr && nowMin <= dep) return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay: tdxDelay, heading: followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0 };
                 if (i+1 < stops.length) {
                     const nx = stops[i+1];
                     const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
@@ -1179,11 +1194,11 @@
                         }
                         const tp = onTrack ? alongTrackPos(coord, nc, f) : null;
                         return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
-                            seg:st.stationName+' → '+nx.stationName, delay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
+                            seg:st.stationName+' → '+nx.stationName, delay: tdxDelay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
                 }
             }
-            return { running:false, firstDep, lastArr, delay };
+            return { running:false, firstDep, lastArr, delay: tdxDelay };
         }
         function startFollowTrain(no) {
             const t = traTimetables.find(x => String(x.trainNo).replace(/^0+/,'') === String(no).replace(/^0+/,''));
@@ -1196,13 +1211,11 @@
             followTrainNo = t.trainNo; followTrainPos = pos; loadTrackShapes();
             isAutoFollow = true; updateFollowButtonUI(); applyZoomLock();
             followAnimUntil = Date.now() + 950; window.__lastMark = null;
-            if (userMarker) userMarker.setSubpixelPositioning(true);
             if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17.5:15, pitch:is25D?68:0, duration:900 });
             updateFollowBanner();
             return null;
         }
         function stopFollowTrain() { followTrainNo = null; followTrainPos = null;
-            if (userMarker) userMarker.setSubpixelPositioning(false);
             if (userMarker && currentLat !== null) userMarker.setLngLat([currentLng, currentLat]);
             updateFollowBanner(); }
         function updateFollowBanner() {
@@ -1432,7 +1445,7 @@
             const trainVisible = showTrain && !is25D;
             const wrap = document.getElementById('gmapMarkerWrap');
             const trainEl = document.getElementById('simTrain');
-            if (wrap) wrap.classList.toggle('train-on', trainVisible);
+            if (wrap) { wrap.classList.toggle('train-on', trainVisible); wrap.classList.toggle('hide-dot', showTrain); }
             if (trainEl) trainEl.style.display = trainVisible ? 'block' : 'none';
         }
         updateViewModeButtonUI();
@@ -2389,6 +2402,7 @@
                 userMarker = new maplibregl.Marker({ element: markerEl, anchor: 'center', offset: [0, 30] })
                     .setLngLat([lng, lat])
                     .addTo(map);
+                userMarker.setSubpixelPositioning(true);
                 updateTrainToggleUI();
 
                 // 3D 列車圖層（2.5D 顯示，貼地跟地圖透視）
@@ -4055,6 +4069,22 @@
             if (!searchQ) renderSheet();
         }, 5000);
 
+        /* GLIDE-START */
+        // 收到新定位後，用約一個更新週期的時間等速移到實際定位點（不預推）
+        let glide = null, lastAccuracyDraw = 0;
+        function gpsGlide(lat, lng) {
+            const now = performance.now();
+            if (!glide || glide.lat !== lat || glide.lng !== lng) {
+                const dur = glide ? Math.max(300, Math.min(2000, now - glide.start - 16)) : 1000;
+                glide = { lat, lng, start: now - 16, dur,
+                    fromLat: currentLat, fromLng: currentLng,
+                    toLat: lat, toLng: lng };
+            }
+            const f = Math.min(1, (now - glide.start) / glide.dur);
+            return { lat: glide.fromLat + (glide.toLat - glide.fromLat) * f, lng: glide.fromLng + (glide.toLng - glide.fromLng) * f };
+        }
+        /* GLIDE-END */
+
         function renderLoop() {
             if (followTrainNo && map) {
                 const ft2 = traTimetables.find(x => x.trainNo === followTrainNo);
@@ -4085,13 +4115,12 @@
             if (currentLat !== null && targetLat !== null && userMarker) {
                 const dispLat = snappedTarget ? snappedTarget.lat : targetLat;
                 const dispLng = snappedTarget ? snappedTarget.lng : targetLng;
-                const diffLat = dispLat - currentLat;
-                const diffLng = dispLng - currentLng;
-                if (Math.abs(diffLat) > 0.0000001 || Math.abs(diffLng) > 0.0000001) {
-                    currentLat += diffLat * 0.15;
-                    currentLng += diffLng * 0.15;
+                const pos = gpsGlide(dispLat, dispLng);
+                if (Math.abs(pos.lat - currentLat) > 1e-8 || Math.abs(pos.lng - currentLng) > 1e-8) {
+                    currentLat = pos.lat;
+                    currentLng = pos.lng;
                     if (!followTrainNo) userMarker.setLngLat([currentLng, currentLat]);
-                    updateAccuracyGeoJSON();
+                    if (Date.now() - lastAccuracyDraw > 250) { lastAccuracyDraw = Date.now(); updateAccuracyGeoJSON(); }
                 }
             }
 
@@ -4133,8 +4162,8 @@
                         viewSettling = false;
                     }
                     const camMoved = lastCamLat === null ||
-                        Math.abs(currentLat - lastCamLat) > 0.000005 ||
-                        Math.abs(currentLng - lastCamLng) > 0.000005 ||
+                        Math.abs(currentLat - lastCamLat) > 0.0000001 ||
+                        Math.abs(currentLng - lastCamLng) > 0.0000001 ||
                         Math.abs(currentPitch - lastCamPitch) > 0.05 ||
                         Math.abs(MapView.shortestDelta(lastCamBearing, currentBearing)) > 0.05;
                     if (camMoved) {
