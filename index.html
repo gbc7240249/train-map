@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224eh 程式碼註解版
+<!-- 列車即時偵測 v1224ei 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224eh</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ei</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2642,7 +2642,7 @@
                         ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 0], a,
                         ['==', ['%', ['floor', ['*', ['coalesce', ['get', 'render_height'], 0], 7]], 3], 1], b, c];
                     if (isNightNow()) {
-                        if (!map.hasImage('win-light')) { const c=document.createElement('canvas'); c.width=64; c.height=64; const x=c.getContext('2d'); x.fillStyle='#2b3448'; x.fillRect(0,0,64,64); for(let r=0;r<8;r++) for(let col=0;col<8;col++){ if(Math.random()<0.45){ x.fillStyle=Math.random()<0.8?'#fbbf24':'#fde68a'; x.fillRect(col*8+2,r*8+2,4,4);} } map.addImage('win-light', x.getImageData(0,0,64,64)); }
+                        if (!map.hasImage('win-light')) { const c=document.createElement('canvas'); c.width=64; c.height=64; const x=c.getContext('2d'); x.fillStyle='#2b3448'; x.fillRect(0,0,64,64); for(let r=0;r<8;r++) for(let col=0;col<8;col++){ if(Math.random()<0.12){ x.fillStyle=Math.random()<0.8?'#fef3c7':'#fde68a'; x.fillRect(col*8+2,r*8+2,4,4);} } map.addImage('win-light', x.getImageData(0,0,64,64)); }
                         map.setPaintProperty('building-3d', 'fill-extrusion-pattern', 'win-light');
                         map.setPaintProperty('building-3d', 'fill-extrusion-color', '#ffffff');
                         map.setPaintProperty('building-3d', 'fill-extrusion-opacity', 0.95);
