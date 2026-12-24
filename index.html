@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224r</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224s</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2361,6 +2361,7 @@
                 let lastUnlockedTrainNo = null;
                 let lastUnlockReason = null;
                 let pendingRestoreTrainNo = null;
+                let pendingRestoreSource = 'auto';
 
                 let ema = new Map();      // trainNo -> 連續評分
                 let streak = null;        // {trainNo, sinceMs, count}
@@ -2704,12 +2705,12 @@
                 }
                 function serializeLock(dateStr) {
                     if (mode !== 'locked' || !lockedTrainNo) return null;
-                    return { date: dateStr, trainNo: lockedTrainNo, lockedAtMs };
+                    return { date: dateStr, trainNo: lockedTrainNo, lockedAtMs, source: lockSource };
                 }
                 function restoreLock(data, todayStr) {
                     if (!data || data.date !== todayStr || !data.trainNo) return false;
                     if (!trains.some(t => t.trainNo === data.trainNo)) return false;
-                    pendingRestoreTrainNo = data.trainNo; // 第一次 GPS 更新時驗證合理性
+                    pendingRestoreTrainNo = data.trainNo; pendingRestoreSource = data.source === 'manual' ? 'manual' : 'auto'; // 第一次 GPS 更新時驗證合理性
                     return true;
                 }
 
@@ -2773,7 +2774,7 @@
                         if (pendingRestoreTrainNo && mode !== 'locked') {
                             const rc = candidates.find(c => c.trainNo === pendingRestoreTrainNo);
                             if (rc && rc.distExpKm < 30 && rc.score > 20 && rc.phase !== 'after') {
-                                doLock(pendingRestoreTrainNo, 'restored', obs.nowMs);
+                                doLock(pendingRestoreTrainNo, pendingRestoreSource, obs.nowMs);
                             }
                             pendingRestoreTrainNo = null;
                         }
