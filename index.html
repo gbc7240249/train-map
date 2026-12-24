@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ah</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ai</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1375,7 +1375,7 @@
             if (map) {
                 viewSettling = true;
                 map.setMinZoom(3); map.setMaxZoom(19);
-                map.easeTo({ zoom: is25D ? 16 : 15, duration: 650 });
+                map.easeTo({ zoom: is25D ? 16.8 : 15, duration: 650 });
                 setTimeout(applyZoomLock, 750);
             }
         });
@@ -2186,15 +2186,18 @@
                         train.add(car(32,true)); train.add(car(11,false));
                         train.add(car(-10,false)); train.add(car(-31,false));
                         this.train = train; this.scene.add(train);
-                        this.glowShellMat = new THREE.ShaderMaterial({
-                            uniforms:{ glowColor:{value:new THREE.Color(0x2563eb)} },
-                            vertexShader:'varying vec3 vN; varying vec3 vW; void main(){ vN=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vW=mv.xyz; gl_Position=projectionMatrix*mv; }',
-                            fragmentShader:'uniform vec3 glowColor; varying vec3 vN; varying vec3 vW; void main(){ float f=pow(1.0-abs(dot(normalize(vN),normalize(-vW))),2.0); gl_FragColor=vec4(glowColor, f*0.9); }',
-                            transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.BackSide});
+                        const gc=document.createElement('canvas'); gc.width=gc.height=128;
+                        const gx=gc.getContext('2d');
+                        const grad=gx.createRadialGradient(64,64,4,64,64,64);
+                        grad.addColorStop(0,'rgba(255,255,255,.85)');
+                        grad.addColorStop(.45,'rgba(255,255,255,.35)');
+                        grad.addColorStop(1,'rgba(255,255,255,0)');
+                        gx.fillStyle=grad; gx.fillRect(0,0,128,128);
+                        this.glowShellMat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc), color:0x2563eb, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
                         this.glowShell = new THREE.Group();
                         [32,11,-10,-31].forEach(z => {
-                            const shell = new THREE.Mesh(new THREE.BoxGeometry(6.4,6.6,24), this.glowShellMat);
-                            shell.position.set(0,2.35,z); this.glowShell.add(shell);
+                            const shell = new THREE.Mesh(new THREE.PlaneGeometry(16,30), this.glowShellMat); shell.rotation.x=-Math.PI/2;
+                            shell.position.set(0,0.6,z); this.glowShell.add(shell);
                         });
                         train.add(this.glowShell);
                         this.glowLights = [];
@@ -2235,7 +2238,7 @@
                             });
                             if (this.glowShell) {
                                 this.glowShell.visible = trainGlowOn;
-                                this.glowShellMat.uniforms.glowColor.value.set(trainGlowColor);
+                                this.glowShellMat.color.set(trainGlowColor);
                             }
                         }
                         if (this.headLight) {
