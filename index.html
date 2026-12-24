@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224aw</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ax</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2260,7 +2260,7 @@
                             .makeTranslation(mc.x, mc.y, mc.z)
                             .scale(new THREE.Vector3(scale, -scale, scale))
                             .multiply(new THREE.Matrix4().makeRotationX(Math.PI/2))
-                            .multiply(new THREE.Matrix4().makeRotationY(-heading * Math.PI/180));
+                            .multiply(new THREE.Matrix4().makeRotationY(-(heading+180) * Math.PI/180));
                         this.camera.projectionMatrix = m.multiply(l);
                         if (this.glowLights) {
                             this.glowLights.forEach(l => {
