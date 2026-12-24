@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224dp 程式碼註解版
+<!-- 列車即時偵測 v1224dq 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -718,7 +718,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dp</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dq</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1141,6 +1141,13 @@
             };
         }
         /* ROUTE-END */
+        // u=區間時間比例，回傳距離比例；加減速各約1分鐘（短區間取25%）
+        function speedProfile(u, durMin) {
+            const r = Math.min(1 / durMin, 0.25), k = 2 * r * (1 - r);
+            if (u < r) return u * u / k;
+            if (u > 1 - r) return 1 - (1 - u) * (1 - u) / k;
+            return (u - r / 2) / (1 - r);
+        }
         function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
@@ -1163,7 +1170,7 @@
                     const nArr = (nx.arrMin != null ? nx.arrMin : nx.depMin) + delay;
                     const nc = traStations.find(x => String(x.id) === String(nx.stationId));
                     if (nc && nowMin > dep && nowMin < nArr) {
-                        let f = (nowMin-dep)/(nArr-dep);
+                        let f = speedProfile((nowMin-dep)/(nArr-dep), nArr-dep);
                         // 即時看板錨點：列車已回報在下一站之後，位置至少推進到該站
                         if (lv.stationId) {
                             const li = stops.findIndex(x => String(x.stationId) === String(lv.stationId));
@@ -1189,11 +1196,13 @@
             followTrainNo = t.trainNo; followTrainPos = pos; loadTrackShapes();
             isAutoFollow = true; updateFollowButtonUI(); applyZoomLock();
             followAnimUntil = Date.now() + 950; window.__lastMark = null;
+            if (userMarker) userMarker.setSubpixelPositioning(true);
             if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17.5:15, pitch:is25D?68:0, duration:900 });
             updateFollowBanner();
             return null;
         }
         function stopFollowTrain() { followTrainNo = null; followTrainPos = null;
+            if (userMarker) userMarker.setSubpixelPositioning(false);
             if (userMarker && currentLat !== null) userMarker.setLngLat([currentLng, currentLat]);
             updateFollowBanner(); }
         function updateFollowBanner() {
@@ -4063,7 +4072,7 @@
                         const ns = document.getElementById('nearestStationDisplay');
                         if (ns) ns.textContent = stopped ? label : '區間：' + label;
                         const last = window.__lastMark;
-                        if (!last || getDistanceMeters(last.lat, last.lng, fp.lat, fp.lng) > 0.3) {
+                        if (!last || getDistanceMeters(last.lat, last.lng, fp.lat, fp.lng) > 0.01) {
                             window.__lastMark = { lat: fp.lat, lng: fp.lng };
                             if (userMarker) userMarker.setLngLat([fp.lng, fp.lat]);
                             if (isAutoFollow && Date.now() >= followAnimUntil && !isUserInteracting() && dragUnlockTimer === null) {
