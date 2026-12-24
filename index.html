@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bb</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bc</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3880,6 +3880,14 @@
         }, 5000);
 
         function renderLoop() {
+            if (followTrainNo && map) {
+                const ft2 = traTimetables.find(x => x.trainNo === followTrainNo);
+                if (ft2) { const fp2 = estimateTrainPos(ft2);
+                    if (fp2 && fp2.running) { followTrainPos = fp2;
+                        if (userMarker) userMarker.setLngLat([fp2.lng, fp2.lat]);
+                        if (!isUserInteracting()) map.jumpTo({ center:[fp2.lng, fp2.lat] });
+                    } }
+            }
             if (currentLat !== null && targetLat !== null && userMarker) {
                 const dispLat = snappedTarget ? snappedTarget.lat : targetLat;
                 const dispLng = snappedTarget ? snappedTarget.lng : targetLng;
