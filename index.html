@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224aa</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ab</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -885,6 +885,7 @@
             <button type="button" id="viewModeBtn" class="map-float-btn">平面</button>
             <button type="button" id="flatHeadingBtn" class="map-float-btn">朝向：朝北</button>
             <button type="button" id="headDirBtn" class="map-float-btn" style="display:none;">車頭在上</button>
+            <button type="button" id="sideViewBtn" class="map-float-btn" style="display:none;">左側視角</button>
             <button type="button" id="trainToggleBtn" class="map-float-btn on">列車：開</button>
         </div>
         <button type="button" id="locateFabBtn" class="locate-fab" aria-label="現在位置" title="現在位置">
@@ -1053,6 +1054,8 @@
         const mapEl = document.getElementById('map');
         const mapPlaceholder = document.getElementById('mapPlaceholder');
         const headDirBtn = document.getElementById('headDirBtn');
+        const sideViewBtn = document.getElementById('sideViewBtn');
+        let sideViewMode = null; // null | left | right
         const mapBtnStack = document.getElementById('mapBtnStack');
         const viewModeBtn = document.getElementById('viewModeBtn');
         const trainToggleBtn = document.getElementById('trainToggleBtn');
@@ -1163,8 +1166,16 @@
         }
 
         function desiredMapBearing() {
-            // heading 未知時 currentHeading 為 0（正北）或最後方向
+            if (sideViewMode === 'left') return MapView.normalizeDeg(currentHeading - 90);
+            if (sideViewMode === 'right') return MapView.normalizeDeg(currentHeading + 90);
             return MapView.bearingForMode(currentHeading, headMode);
+        }
+        function updateSideViewButtonUI() {
+            if (!sideViewBtn) return;
+            const show = is25D && showTrain && isAutoFollow;
+            sideViewBtn.style.display = show ? 'block' : 'none';
+            sideViewBtn.textContent = sideViewMode === 'right' ? '右側視角' : '左側視角';
+            sideViewBtn.classList.toggle('on', !!sideViewMode);
         }
         function flatDesiredBearing() {
             // 以手機螢幕為主：朝北=車頭箭頭朝螢幕上方，朝南=箭頭朝螢幕下方，依實際=恢復地理正北朝上
@@ -1193,6 +1204,7 @@
             viewModeBtn.textContent = is25D ? '2.5D' : '平面';
             viewModeBtn.classList.toggle('on', is25D);
             updateHeadDirButtonUI();
+            updateSideViewButtonUI();
             updateFlatHeadingButtonUI();
             updateTrainToggleUI();
         }
@@ -1365,8 +1377,15 @@
             updateFlatHeadingButtonUI();
             if (map) viewSettling = true;
         });
+        sideViewBtn.addEventListener('click', () => {
+            sideViewMode = sideViewMode === 'left' ? 'right' : 'left';
+            manualBearingOverride = false;
+            updateSideViewButtonUI();
+            if (map) viewSettling = true;
+        });
         headDirBtn.addEventListener('click', () => {
             if (!is25D) return;
+            sideViewMode = null; updateSideViewButtonUI();
             headMode = headMode === 'down' ? 'up' : 'down';
             localStorage.setItem('train_head_direction', headMode);
             manualBearingOverride = false;
@@ -2141,6 +2160,12 @@
                         train.add(car(32,true)); train.add(car(11,false));
                         train.add(car(-10,false)); train.add(car(-31,false));
                         this.train = train; this.scene.add(train);
+                        this.glowLight = new THREE.PointLight(0x2563eb, 0, 120);
+                        this.glowLight.position.set(0, 6, 0); train.add(this.glowLight);
+                        this.headLight = new THREE.SpotLight(0xffe9a8, 0, 160, .5, .5);
+                        this.headLight.position.set(0, 2.2, 43);
+                        this.headLight.target.position.set(0, 0, 120);
+                        train.add(this.headLight); train.add(this.headLight.target);
                         this.renderer = new THREE.WebGLRenderer({canvas: map.getCanvas(), context: gl, antialias: true});
                         this.renderer.autoClear = false;
                         this.map = map;
@@ -2162,6 +2187,14 @@
                             .multiply(new THREE.Matrix4().makeRotationX(Math.PI/2))
                             .multiply(new THREE.Matrix4().makeRotationY(-heading * Math.PI/180));
                         this.camera.projectionMatrix = m.multiply(l);
+                        if (this.glowLight) {
+                            this.glowLight.intensity = trainGlowOn ? 900 : 0;
+                            this.glowLight.color.set(trainGlowColor);
+                        }
+                        if (this.headLight) {
+                            const hr = new Date().getHours();
+                            this.headLight.intensity = (hr >= 18 || hr < 6) ? 6000 : 0;
+                        }
                         this.renderer.resetState();
                         this.renderer.render(this.scene, this.camera);
                         this.map.triggerRepaint();
