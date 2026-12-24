@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bl</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224bm</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1023,6 +1023,44 @@
         let isTdxSyncing = false;
         let bestTrainNo = null;
         let followTrainNo = null, followTrainPos = null, trainSearchQ = '';
+        const __trackPathCache = new Map();
+        function alongTrackPos(a, b, frac) {
+            if (typeof trackSegments === 'undefined' || !trackSegments.length) return null;
+            const key = a.lat.toFixed(4)+','+a.lng.toFixed(4)+'>'+b.lat.toFixed(4)+','+b.lng.toFixed(4);
+            let path = __trackPathCache.get(key);
+            if (!path) {
+                const pts = [];
+                const minLat=Math.min(a.lat,b.lat)-0.05,maxLat=Math.max(a.lat,b.lat)+0.05;
+                const minLng=Math.min(a.lng,b.lng)-0.05,maxLng=Math.max(a.lng,b.lng)+0.05;
+                const kx=111320*Math.cos(a.lat*Math.PI/180), ky=110540;
+                const ax=0,ay=0,bx=(b.lng-a.lng)*kx,by=(b.lat-a.lat)*ky;
+                const len2=bx*bx+by*by||1;
+                for (const seg of trackSegments) for (const pt of seg) {
+                    if (pt[0]<minLat||pt[0]>maxLat||pt[1]<minLng||pt[1]>maxLng) continue;
+                    const px=(pt[1]-a.lng)*kx, py=(pt[0]-a.lat)*ky;
+                    const t=(px*bx+py*by)/len2;
+                    const dist=Math.hypot(px-bx*t,py-by*t);
+                    if (dist<3000 && t>-0.02 && t<1.02) pts.push({lat:pt[0],lng:pt[1],t});
+                }
+                if (pts.length<10){ __trackPathCache.set(key,null); return null; }
+                pts.sort((x,y)=>x.t-y.t);
+                path=[{lat:a.lat,lng:a.lng,cum:0}];
+                for (const pt of pts){ const last=path[path.length-1];
+                    const d=getDistanceMeters(last.lat,last.lng,pt.lat,pt.lng);
+                    if (d>200) path.push({lat:pt.lat,lng:pt.lng,cum:last.cum+d}); }
+                const last=path[path.length-1];
+                path.push({lat:b.lat,lng:b.lng,cum:last.cum+getDistanceMeters(last.lat,last.lng,b.lat,b.lng)});
+                path.total=path[path.length-1].cum;
+                __trackPathCache.set(key,path);
+            }
+            if (!path) return null;
+            const target=path.total*frac;
+            for (let i=1;i<path.length;i++) if (path[i].cum>=target){
+                const f=(target-path[i-1].cum)/((path[i].cum-path[i-1].cum)||1);
+                return {lat:path[i-1].lat+(path[i].lat-path[i-1].lat)*f, lng:path[i-1].lng+(path[i].lng-path[i-1].lng)*f};
+            }
+            return {lat:b.lat,lng:b.lng};
+        }
         function estimateTrainPos(t) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + now.getSeconds()/60;
@@ -1045,7 +1083,8 @@
                     const nc = traStations.find(x => String(x.id) === String(nx.stationId));
                     if (nc && nowMin > dep && nowMin < nArr) {
                         const f = (nowMin-dep)/(nArr-dep);
-                        return { running:true, lat:coord.lat+(nc.lat-coord.lat)*f, lng:coord.lng+(nc.lng-coord.lng)*f,
+                        const tp = alongTrackPos(coord, nc, f);
+                        return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
                             seg:st.stationName+' → '+nx.stationName, delay, heading:(Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
                 }
