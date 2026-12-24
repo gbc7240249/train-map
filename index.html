@@ -713,7 +713,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224y</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224z</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2142,9 +2142,14 @@
                     },
                     render(gl, matrix) {
                         if (!is25D || !showTrain || currentLat === null) return;
-                        const heading = (snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading;
+                        let heading = (snappedTarget && trackHeading !== null && headingKnown) ? trackHeading : currentHeading;
+                        // 方向平滑，避免 GPS 抖動讓列車歪斜
+                        if (this.smoothHeading == null) this.smoothHeading = heading;
+                        let dh = ((heading - this.smoothHeading + 540) % 360) - 180;
+                        this.smoothHeading = (this.smoothHeading + dh * 0.12 + 360) % 360;
+                        heading = this.smoothHeading;
                         const mc = maplibregl.MercatorCoordinate.fromLngLat([currentLng, currentLat], 0);
-                        const scale = mc.meterInMercatorCoordinateUnits() * 2.2;
+                        const scale = mc.meterInMercatorCoordinateUnits() * 2.64;
                         const m = new THREE.Matrix4().fromArray(matrix);
                         const l = new THREE.Matrix4()
                             .makeTranslation(mc.x, mc.y, mc.z)
