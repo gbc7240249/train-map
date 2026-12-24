@@ -46,13 +46,13 @@ function car(z,head){
  [-7.5,7.5].forEach(dz=>{const bogie=new THREE.Mesh(new THREE.BoxGeometry(2.2,.7,3.4),dark);
   bogie.position.set(0,.45,dz); g.add(bogie);});
  if(head){
-  const nose=new THREE.Mesh(new THREE.CylinderGeometry(1.45,1.45,3.1,24,1,false,0,Math.PI),white);
-  nose.rotation.z=0; nose.position.set(0,2.35,10); nose.castShadow=true; g.add(nose);
-  const shield=new THREE.Mesh(new THREE.BoxGeometry(2.3,1.1,.15),glass);
-  shield.position.set(0,3.05,11.15); shield.rotation.x=-.25; g.add(shield);
+  const nose=new THREE.Mesh(new THREE.SphereGeometry(1.45,24,16),white);
+  nose.scale.set(1,1.07,1.1); nose.position.set(0,2.35,10); nose.castShadow=true; g.add(nose);
+  const shield=new THREE.Mesh(new THREE.BoxGeometry(2.0,1.05,.12),glass);
+  shield.position.set(0,3.05,11.42); shield.rotation.x=-.22; g.add(shield);
   const lightL=new THREE.Mesh(new THREE.BoxGeometry(.5,.25,.1),new THREE.MeshStandardMaterial({color:0xfff2b0,emissive:0xffdf80}));
-  lightL.position.set(-.85,1.9,11.35); g.add(lightL);
-  const lightR=lightL.clone(); lightR.position.x=.85; g.add(lightR);
+  lightL.position.set(-.85,1.9,11.45); g.add(lightL);
+  const lightR=lightL.clone(); lightR.position.x=.85; lightR.position.z=11.45; g.add(lightR);
  }
  g.position.z=z; return g;
 }
