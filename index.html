@@ -1,5 +1,10 @@
 <!--
 列車即時偵測 v1224et 註解版
+功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
+憑證由使用者在設定輸入，不寫入程式碼。
+-->
+<!--
+列車即時偵測 v1224et 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
@@ -4160,18 +4165,20 @@
         }, 5000);
 
         /* GLIDE-START */
-        // 收到新定位後，用約一個更新週期的時間等速移到實際定位點（不預推）
+        // 依實際定位更新的間隔，等速移到新定位點（不預推），間隔幾秒就滑幾秒
         let glide = null, lastAccuracyDraw = 0;
         function gpsGlide(lat, lng) {
             const now = performance.now();
-            if (!glide || glide.lat !== lat || glide.lng !== lng) {
-                const dur = glide ? Math.max(300, Math.min(2000, now - glide.start - 16)) : 1000;
-                glide = { lat, lng, start: now - 16, dur,
-                    fromLat: currentLat, fromLng: currentLng,
-                    toLat: lat, toLng: lng };
+            const fixAt = lastGpsCtx.timestampMs; // 每收到一筆定位就會改變
+            if (!glide || glide.fixAt !== fixAt || glide.lat !== lat || glide.lng !== lng) {
+                const gap = glide ? fixAt - glide.fixAt : 0;
+                // 中斷超過 15 秒（隧道等）就用 1 秒追上
+                const dur = gap > 15000 ? 1000 : (gap >= 300 ? Math.min(10000, gap * 1.1) : (glide ? glide.dur : 1000));
+                glide = { lat, lng, fixAt, start: now - 16, dur,
+                    fromLat: currentLat, fromLng: currentLng };
             }
             const f = Math.min(1, (now - glide.start) / glide.dur);
-            return { lat: glide.fromLat + (glide.toLat - glide.fromLat) * f, lng: glide.fromLng + (glide.toLng - glide.fromLng) * f };
+            return { lat: glide.fromLat + (glide.lat - glide.fromLat) * f, lng: glide.fromLng + (glide.lng - glide.fromLng) * f };
         }
         /* GLIDE-END */
 
