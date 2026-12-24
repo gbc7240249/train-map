@@ -1,4 +1,4 @@
-<!-- 列車即時偵測 v1224dz 程式碼註解版
+<!-- 列車即時偵測 v1224ea 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -719,7 +719,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224dz</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1224ea</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -847,6 +847,14 @@
                 <span id="glowOpacityVal" style="font-size:0.8rem; color:#64748b;">30%</span>
             </div>
         </div>
+        <div class="api-panel">
+            <div class="api-panel-title"><span>日夜模式</span></div>
+            <div class="style25d-row" id="dayNightRow">
+                <button type="button" class="style25d-btn" data-daynight="auto">自動</button>
+                <button type="button" class="style25d-btn" data-daynight="day">日間</button>
+                <button type="button" class="style25d-btn" data-daynight="night">夜間</button>
+            </div>
+        </div>
         <!-- 2.5D 樣式設定 -->
         <div class="api-panel">
             <div class="api-panel-title">
@@ -961,6 +969,8 @@
         // 2.5D 視角狀態（每次開啟預設平面，不持久化 2.5D 模式）
         let is25D = false;
         let showTrain = localStorage.getItem('train_display') !== 'off';
+        let dayNight = localStorage.getItem('day_night_mode') || 'auto';
+        function isNightNow() { if (dayNight==='night') return true; if (dayNight==='day') return false; const h = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'})).getHours(); return h>=18 || h<5; }
         let style25d = localStorage.getItem('map_style_25d') || 'light'; // gray | light | satellite
         // 到站警示（預設關閉）
         let arrivalOn = localStorage.getItem('arrival_on') === 'on';
@@ -1712,6 +1722,7 @@
         settingsBtn.addEventListener('click', openSettingsPage);
         settingsCloseBtn.addEventListener('click', closeSettingsPage);
 
+        document.querySelectorAll('[data-daynight]').forEach(btn=>{ btn.classList.toggle('on', btn.dataset.daynight===dayNight); btn.addEventListener('click',()=>{ dayNight=btn.dataset.daynight; localStorage.setItem('day_night_mode',dayNight); document.querySelectorAll('[data-daynight]').forEach(b=>b.classList.toggle('on',b.dataset.daynight===dayNight)); if (window.__map) { window.__map.setStyle(isNightNow()?'https://tiles.openfreemap.org/styles/dark':'https://tiles.openfreemap.org/styles/liberty'); } }); });
         const autoLocateBtn = document.getElementById('autoLocateBtn');
         let autoLocateOn = localStorage.getItem('auto_locate_on') !== '0';
         function updateAutoLocateUI() { autoLocateBtn.textContent = autoLocateOn ? '開啟即偵測：開' : '開啟即偵測：關'; }
@@ -2291,10 +2302,10 @@
                 // 每次開啟預設平面正北；使用者按 2.5D 才傾斜旋轉
                 currentPitch = 0;
                 currentBearing = 0;
-                map = new maplibregl.Map({
+                map = window.__map = new maplibregl.Map({
                     container: 'map',
                     // 向量底圖（OpenFreeMap Liberty，OSM 資料、免費免金鑰，內建 3D 建築擠出）
-                    style: 'https://tiles.openfreemap.org/styles/liberty',
+                    style: isNightNow() ? 'https://tiles.openfreemap.org/styles/dark' : 'https://tiles.openfreemap.org/styles/liberty',
                     center: [lng, lat],
                     zoom: 15,
                     pitch: currentPitch,
