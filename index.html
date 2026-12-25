@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226b 註解版
+列車即時偵測 v1226c 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226b 註解版
+列車即時偵測 v1226c 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226b 程式碼註解版
+<!-- 列車即時偵測 v1226c 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -737,7 +737,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226b</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226c</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1026,8 +1026,15 @@ const TRAINS={
    car:{base:S,side:(h,z)=>h>.93?'#8f969d':inR(h,.57,.76)&&z%1.5>.3&&inR(z,2,L-2)?K:inR(h,.5,.84)?O:inR(h,.36,.4)||inR(h,.25,.28)?R:S,
    face:[[-1.45,1.65,2.9,1.15,O],[-.7,.15,1.4,2.75,K],[-.45,.3,.9,2.4,S],[-.28,1.6,.56,.8,K],...lights(1.2,R)]}},
  // EMU900 區間車：流線車頭，黑色臉部，綠色帶。
- 'EMU900':{note:'EMU900 區間車：流線車頭，黑色臉部，綠色帶。',base:S,n:2.6,side:side(S,[[.29,.39,G]]),nose:(t,h,a)=>lamp(t,h,a)?W:(inR(t,.12,.93)&&h>.45&&a<.85)||(t>.7&&inR(h,.2,.45)&&a<.55)?K:t<.7&&inR(h,.29,.39)?G:null},
- // EMU800 區間車：流線車頭，藍色臉部、黃色弧線，側面黃藍帶。
+ // 【修改】EMU900 車頭：黑色臉框住中間的駕駛玻璃，兩側保留銀白色（非全黑）
+ 'EMU900':{base:S,n:2.6,side:side(S,[[.29,.39,G]]),
+  lamp:(t,h,a)=>h>.97&&inR(t,.64,.78)&&inR(a,.3,.55),
+  nose:(t,h,a)=>{
+    if(h>.97&&inR(t,.64,.78)&&inR(a,.3,.55)) return W;
+    if(h>.97&&inR(t,.2,.54)&&a<.55) return '#6b8294';
+    if(h>.86&&inR(t,.08,.9)&&a<.85-.35*Math.max(0,t-.5)) return K;
+    if(h>.6&&inR(t,.18,.55)) return K;
+    return t<.7&&inR(h,.29,.39)?G:null;}},
  'EMU800':{note:'EMU800 區間車：流線車頭，藍色臉部、黃色弧線，側面黃藍帶。',base:S,n:3,side:side(S,[[.9,.94,Y],[.26,.31,Y],[.19,.24,B]]),nose:(t,h,a)=>{const e=.97-.58*t;return lamp(t,h,a)?W:windshield(t,h,a)?K:h>e?'#2f4d9c':h>e-.09||(t>.75&&inR(h,.22,.33))?Y:null}},
  // EMU700 區間車：平面車頭，藍框白臉、黃色下緣。
  'EMU700':{note:'EMU700 區間車：平面車頭，藍框白臉、黃色下緣。',base:B,side:side(S,[[.28,.32,O],[.17,.24,B]]),face:[[-1.15,.95,2.3,2.3,W],[-.95,1.75,1.9,.9,K],[[-1.05,1],[1.05,1],[.6,.45],[-.6,.45],Y],...lights(1.2,K)]},
@@ -1055,7 +1062,7 @@ function build(d,tail){
   for(let i=0;i<zs.length-1;i++)for(let j=0;j<ring.length;j++){
     const a=ring[j],b=ring[(j+1)%ring.length],z=(zs[i]+zs[i+1])/2;
     const h=(a[1]+b[1])/2/H,x=Math.abs(a[0]+b[0])/2/HW,t=(z-(L-n))/n;
-    let c=(d.n&&t>0&&((tail&&(d.lamp||lamp)(t,h,x)&&R)||d.nose(t,h,x)))||d.side(h,z);
+    let c=(d.n&&t>0&&((tail&&(d.lamp||lamp)(t,h,x)&&K)||d.nose(t,h,x)))||d.side(h,z);
     if(j===ring.length-1)c='#333';
     faces.push({p:[at(a,zs[i]),at(b,zs[i]),at(b,zs[i+1]),at(a,zs[i+1])],c});
   }
@@ -1063,7 +1070,7 @@ function build(d,tail){
   const decals=(d.face||[]).map(f=>{
     const c=f[f.length-1];
     const pts=typeof f[0]==='number'?[[f[0],f[1]],[f[0]+f[2],f[1]],[f[0]+f[2],f[1]+f[3]],[f[0],f[1]+f[3]]]:f.slice(0,-1);
-    return {p:pts.map(([x,y])=>[x*.94,y*.985,L+.01]),c:tail&&f.lamp?R:c};
+    return {p:pts.map(([x,y])=>[x*.94,y*.985,L+.01]),c:tail&&f.lamp?K:c};
   });
   faces.push({p:front,c:d.base||W,d:decals});
   faces.push({p:ring.map(q=>at(q,0)).reverse(),c:'#8a9199'});
@@ -1179,11 +1186,15 @@ function paintFlat(el){
     if(i===0)h+=`<path d="M7 ${y+7}Q15 ${y+2} 23 ${y+7}L22 ${y+13}H8Z" fill="${face}"/>`;
     // 【新增】機車車頭的稜線
     if(loco&&i===0)h+=`<path d="M6 ${y+4}Q15 ${y-1} 24 ${y+4}" stroke="#ffb066" stroke-width="1.6" fill="none"/>`;
+    // 【新增】EMU3000 / EMU900 平面車頭中間的駕駛玻璃
+    if(i===0&&(key==='EMU3000'||key==='EMU900'))h+=`<path d="M10 ${y+8}Q15 ${y+5} 20 ${y+8}L19 ${y+12}H11Z" fill="#8fb0c4"/>`;
     if(i===last)h+=`<circle cx="10" cy="${end-4}" r="2.2" fill="#ff2222"/><circle cx="20" cy="${end-4}" r="2.2" fill="#ff2222"/>`;
     g.innerHTML=h;
   });
 }
-return {keyFor,geometry,paintFlat,current,lastIndex,
+// 【新增】末節是否為平面車尾（決定尾燈位置）
+const flatEnd=key=>!!TRAINS[key].car||!TRAINS[key].n;
+return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
   keys:Object.keys(TRAINS),
   setType:name=>{auto=keyFor(name)},
   setManual:v=>{manual=v;try{localStorage.setItem('trainModel',v)}catch(e){}},
@@ -2989,21 +3000,37 @@ this.train = train; this.scene.add(train);
                             }
                         }
                         if (this.headLight) {
-                            const hr = new Date().getHours();
-                            this.headLight.intensity = (hr >= 18 || hr < 6) ? 6000 : 0;
-                            if (this.lamps) this.lamps.visible = hr >= 18 || hr < 6;
+                            // 【修改】頭燈跟隨日夜模式設定（自動／日間／夜間）
+                            const night = isNightNow();
+                            this.headLight.intensity = night ? 6000 : 0;
+                            if (this.lamps) this.lamps.visible = night;
                         }
                         // 車型改變時換上對應模型
 const key = TrainModels.current();
 if (this.modelKey !== key) {
   this.modelKey = key;
+  // 【新增】車尾兩顆圓形紅色尾燈（日夜都亮），掛在最後一節車廂上
+  if (!this.tailLamps) {
+    const geo = new THREE.CircleGeometry(0.3, 20);
+    const mat = new THREE.MeshBasicMaterial({color:0xff1a1a, side:THREE.DoubleSide});
+    this.tailLamps = new THREE.Group();
+    this.tailLamps.add(new THREE.Mesh(geo, mat), new THREE.Mesh(geo, mat));
+  }
+  {
+    const end = TrainModels.lastIndex(key), flatEnd = TrainModels.flatEnd(key);
+    this.carMeshes[end].parent.add(this.tailLamps);
+    this.tailLamps.children.forEach((lamp, n) => {
+      lamp.position.set((n ? 1 : -1) * (flatEnd ? 0.85 : 0.42), flatEnd ? 2.0 : 1.75, -10.3);
+    });
+  }
   // 【新增】依車型決定顯示幾節；機車頭縮短後，車燈與頭燈跟著後移 4
   const last = TrainModels.lastIndex(key), isLoco = last === 4;
   this.rigs.forEach((r, i) => { r.visible = i <= last; });
   [this.lamps, this.headLight, this.headLight && this.headLight.target].forEach(o => {
     if (!o) return;
     if (o.userData.baseZ === undefined) o.userData.baseZ = o.position.z;
-    o.position.z = o.userData.baseZ - (isLoco ? 4 : 0);
+    // 【修改】原車頭尖端在 43.2，新模型為 42（機車頭約 38.5），車燈跟著對齊
+    o.position.z = o.userData.baseZ - (isLoco ? 4.7 : 1.2);
   });
   this.carMeshes.forEach((mesh, i) => { mesh.geometry.dispose(); mesh.geometry = i <= last ? TrainModels.geometry(key, i) : new THREE.BufferGeometry(); });
 }
