@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226j 註解版
+列車即時偵測 v1226k 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226j 註解版
+列車即時偵測 v1226k 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226j 程式碼註解版
+<!-- 列車即時偵測 v1226k 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226j</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226k</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1783,6 +1783,16 @@ return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
             });
             const th = -(heading + 180) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
             const toModel = p => { const X = p.e / U, Z = -p.n / U; return { x: X * c - Z * s, z: X * s + Z * c }; };
+            // 車頭方向改變時，先把各節車的舊位置換到新方向的座標，車尾才不會跟著整列硬甩
+            const turn = Math.atan2(Math.sin((heading - (layer.bendHeading ?? heading)) * Math.PI / 180), Math.cos((heading - (layer.bendHeading ?? heading)) * Math.PI / 180));
+            layer.bendHeading = heading;
+            const tc = Math.cos(turn), ts = Math.sin(turn);
+            layer.rigs.forEach(r => {
+                const { x, z } = r.position;
+                r.position.x = x * tc + z * ts;
+                r.position.z = z * tc - x * ts;
+                r.rotation.y += turn;
+            });
             layer.rigs.forEach((r, i) => {
                 let x = 0, z = r.userData.z, yaw = 0;
                 if (pts) {
@@ -1816,6 +1826,9 @@ if (!cars.length || !userMarker) return;
             const sin = Math.sin(heading * Math.PI / 180), cos = Math.cos(heading * Math.PI / 180);
             // 東/北公尺 → 以車頭方向為準的 右(r)/前(f)，單位換成 SVG
             const toLocal = p => ({ r: (p.e * cos - p.n * sin) / unitM, f: (p.e * sin + p.n * cos) / unitM });
+            const turn = ((((heading - (trainEl._bendHeading ?? heading)) % 360) + 540) % 360) - 180;
+            trainEl._bendHeading = heading;
+            const tc = Math.cos(turn * Math.PI / 180), ts = Math.sin(turn * Math.PI / 180);
             cars.forEach((car, i) => {
                 const cy = Number(car.dataset.cy);
                 let x = 15, y = cy, deg = 0;      // 預設：直線（沒有軌道資料時）
@@ -1827,6 +1840,10 @@ if (!cars.length || !userMarker) return;
                 }
                 // 慣性平滑：每幀只靠近目標一部分，避免瞬間跳動
                 const c = car._pose || (car._pose = { x: 15, y: cy, deg: 0 });
+                const cr = c.x - 15, cf = MID - c.y;   // 舊姿態換到新的車頭方向
+                c.x = 15 + cr * tc - cf * ts;
+                c.y = MID - (cr * ts + cf * tc);
+                c.deg -= turn;
                 c.x += (x - c.x) * 0.25;
                 c.y += (y - c.y) * 0.25;
                 c.deg += ((((deg - c.deg) % 360) + 540) % 360 - 180) * 0.25;
