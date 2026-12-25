@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1225w 註解版
+列車即時偵測 v1225x 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1225w 註解版
+列車即時偵測 v1225x 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1225w 程式碼註解版
+<!-- 列車即時偵測 v1225x 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -736,7 +736,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225w</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225x</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1154,6 +1154,118 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
             __trackPathCache.set(key, path);
             return path;
         }
+        /* BEND-START */
+        // 【修改】3D 列車沿軌道彎曲：取列車附近的軌道，沿行進方向往前、往後走，算出各節車的位置
+        let bendNet = null;
+        function bendNetwork(lat, lng) {
+            if (bendNet && bendNet.src === trackSegments && getDistanceMeters(lat, lng, bendNet.lat, bendNet.lng) < 150) return bendNet;
+            const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540;
+            const nodes = new Map();
+            const node = p => {
+                const k = p[0].toFixed(5) + ',' + p[1].toFixed(5);
+                let n = nodes.get(k);
+                if (!n) { n = { x: (p[1] - lng) * kx, y: (p[0] - lat) * ky, adj: [] }; nodes.set(k, n); }
+                return n;
+            };
+            const edges = [], R = 600;
+            for (const seg of trackSegments) for (let i = 1; i < seg.length; i++) {
+                const ax = (seg[i-1][1] - lng) * kx, ay = (seg[i-1][0] - lat) * ky;
+                const bx = (seg[i][1] - lng) * kx, by = (seg[i][0] - lat) * ky;
+                if (Math.max(ax, bx) < -R || Math.min(ax, bx) > R || Math.max(ay, by) < -R || Math.min(ay, by) > R) continue;
+                const a = node(seg[i-1]), b = node(seg[i]);
+                if (a === b) continue;
+                a.adj.push(b); b.adj.push(a); edges.push([a, b]);
+            }
+            return bendNet = { src: trackSegments, lat, lng, kx, ky, edges };
+        }
+        // offsets：沿軌道距列車中心的公尺數（正=車頭方向）。回傳各點相對中心的 {e,n}（公尺）；附近沒有軌道回傳 null
+        function trainTrackOffsets(lat, lng, heading, offsets) {
+            if (!trackSegments.length) return null;
+            const net = bendNetwork(lat, lng);
+            const px = (lng - net.lng) * net.kx, py = (lat - net.lat) * net.ky;
+            const fx = Math.sin(heading * Math.PI / 180), fy = Math.cos(heading * Math.PI / 180);
+            let best = null;
+            for (let [a, b] of net.edges) {
+                let dx = b.x - a.x, dy = b.y - a.y;
+                const len = Math.hypot(dx, dy);
+                if (!len) continue;
+                let cos = (dx * fx + dy * fy) / len;
+                if (Math.abs(cos) < 0.7) continue;            // 與行進方向差超過 45 度（橫向軌道）不採用
+                if (cos < 0) { [a, b] = [b, a]; dx = -dx; dy = -dy; }
+                const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / (len * len)));
+                const x = a.x + dx * t, y = a.y + dy * t, d = Math.hypot(px - x, py - y);
+                if (d < 40 && (!best || d < best.d)) best = { a, b, x, y, d };
+            }
+            if (!best) return null;
+            const walk = (from, to, need) => {
+                const pts = [{ x: best.x, y: best.y, s: 0 }];
+                let prev = from, cur = to, s = Math.hypot(to.x - best.x, to.y - best.y);
+                let ux = to.x - from.x, uy = to.y - from.y, ul = Math.hypot(ux, uy); ux /= ul; uy /= ul;
+                pts.push({ x: cur.x, y: cur.y, s });
+                for (let guard = 0; s < need && guard < 300; guard++) {
+                    let next = null, top = 0.82;              // 道岔走最直的一條，轉角上限約 35 度
+                    for (const n of cur.adj) {
+                        const l = Math.hypot(n.x - cur.x, n.y - cur.y);
+                        if (n === prev || !l) continue;
+                        const c = ((n.x - cur.x) * ux + (n.y - cur.y) * uy) / l;
+                        if (c > top) { top = c; next = n; }
+                    }
+                    if (!next) break;
+                    const l = Math.hypot(next.x - cur.x, next.y - cur.y);
+                    ux = (next.x - cur.x) / l; uy = (next.y - cur.y) / l;
+                    prev = cur; cur = next; s += l; pts.push({ x: cur.x, y: cur.y, s });
+                }
+                if (s < need) pts.push({ x: cur.x + ux * (need - s), y: cur.y + uy * (need - s), s: need }); // 軌道到底就直線延伸
+                return pts;
+            };
+            const need = Math.max(...offsets.map(Math.abs));
+            const front = walk(best.a, best.b, need), back = walk(best.b, best.a, need);
+            return offsets.map(o => {
+                const pts = o >= 0 ? front : back, s = Math.abs(o);
+                let i = 1;
+                while (i < pts.length - 1 && pts[i].s < s) i++;
+                const p = pts[i-1], q = pts[i], f = (s - p.s) / ((q.s - p.s) || 1);
+                return { e: p.x + (q.x - p.x) * f - best.x, n: p.y + (q.y - p.y) * f - best.y };
+            });
+        }
+        // 把車身、光影、車燈、尾燈依車廂分組，之後每節可各自移動與轉向
+        function rigTrain(layer, train) {
+            const zs = [32, 11, -10, -31];
+            const cars = train.children.filter(o => o.isGroup && o !== layer.glowShell && o !== layer.lamps);
+            const others = train.children.filter(o => !cars.includes(o) && o !== layer.glowShell);
+            layer.rigs = zs.map(z => { const g = new THREE.Group(); g.position.z = z; g.userData.z = z; train.add(g); return g; });
+            const nearest = z => zs.reduce((best, v, i) => Math.abs(z - v) < Math.abs(z - zs[best]) ? i : best, 0);
+            const move = (o, parent, i) => { o.position.z -= zs[i]; parent.add(o); };
+            cars.forEach(o => { const i = nearest(o.position.z); move(o, layer.rigs[i], i); });
+            others.forEach(o => {
+                const i = o === layer.lamps || o === layer.headLight || o === layer.headLight.target ? 0 : nearest(o.position.z);
+                move(o, layer.rigs[i], i);
+            });
+            layer.glowParts = layer.rigs.map(r => { const g = new THREE.Group(); r.add(g); return g; });
+            [...layer.glowShell.children].forEach(o => { const i = nearest(o.position.z); move(o, layer.glowParts[i], i); });
+        }
+        // 每幀更新各節車位置；沒有軌道資料時回復直線
+        function bendTrain(layer, lat, lng, heading) {
+            const BOGIE = 7, U = 2.9; // 轉向架距車廂中心（模型單位）、模型單位換公尺
+            const offsets = [];
+            layer.rigs.forEach(r => offsets.push((r.userData.z + BOGIE) * U, (r.userData.z - BOGIE) * U));
+            const pts = trainTrackOffsets(lat, lng, heading, offsets);
+            const th = -(heading + 180) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+            const toModel = p => { const X = p.e / U, Z = -p.n / U; return { x: X * c - Z * s, z: X * s + Z * c }; };
+            layer.rigs.forEach((r, i) => {
+                let x = 0, z = r.userData.z, yaw = 0;
+                if (pts) {
+                    const a = toModel(pts[2 * i]), b = toModel(pts[2 * i + 1]);
+                    x = (a.x + b.x) / 2; z = (a.z + b.z) / 2; yaw = Math.atan2(a.x - b.x, a.z - b.z);
+                }
+                // 平滑過渡，避免換軌或定位飄動時瞬間跳動
+                r.position.x += (x - r.position.x) * 0.25;
+                r.position.z += (z - r.position.z) * 0.25;
+                r.rotation.y += Math.atan2(Math.sin(yaw - r.rotation.y), Math.cos(yaw - r.rotation.y)) * 0.25;
+            });
+            layer.glowParts.forEach(g => { g.visible = layer.glowShell.visible; });
+        }
+        /* BEND-END */
         function alongTrackPos(a, b, frac) {
             if (!trackSegments.length) return null;
             const path = findTrackPath(a, b);
@@ -1206,6 +1318,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
             }
             return followDelayState.value;
         }
+        // 跟車位置推算：時刻表+誤點判斷停靠/區間，runProfile加減速曲線
         function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
@@ -1251,6 +1364,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
             }
             return { running:false, firstDep, lastArr, delay: tdxDelay };
         }
+        // 開始跟車：查無/未行駛不能跟，行駛中鎖定跟推算座標
         function startFollowTrain(no) {
             const t = traTimetables.find(x => String(x.trainNo).replace(/^0+/,'') === String(no).replace(/^0+/,''));
             if (!t) return '查無此車次（今日時刻表）';
@@ -1650,6 +1764,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
         if (arrivalOn && window.AndroidBridge && AndroidBridge.setBackground) AndroidBridge.setBackground(true);
         viewModeBtn.addEventListener('click', () => {
             is25D = !is25D;
+            if (is25D) loadTrackShapes(); // 【修改】彎曲列車需要軌道資料
             manualBearingOverride = false;
             updateViewModeButtonUI();
             // 開：傾斜 55° 並轉向行進方向（跟隨與否皆然，中心不動）；
@@ -1748,6 +1863,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
         let immersiveOn = localStorage.getItem('immersive_on') === '1';
         const immersiveBtn = document.getElementById('immersiveBtn');
         let immersiveTimer = null;
+        // 沉浸模式：跟車隱藏介面，點螢幕顯示3秒
         function applyImmersive() {
             immersiveBtn.classList.toggle('on', immersiveOn);
             const active = immersiveOn && typeof followTrainNo !== 'undefined' && followTrainNo && Date.now() > (window.__immersiveAwakeUntil||0);
@@ -2588,6 +2704,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                         });
                         train.add(this.lamps);
                         /* LAMP-END */
+                        rigTrain(this, train); // 【修改】依車廂分組，供彎道彎曲使用
                         this.renderer = new THREE.WebGLRenderer({canvas: map.getCanvas(), context: gl, antialias: true});
                         this.renderer.autoClear = false;
                         this.map = map;
@@ -2631,6 +2748,9 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                             this.headLight.intensity = (hr >= 18 || hr < 6) ? 6000 : 0;
                             if (this.lamps) this.lamps.visible = hr >= 18 || hr < 6;
                         }
+                        // 【修改】各節車沿軌道彎曲
+                        const pos = followTrainNo && followTrainPos ? followTrainPos : { lat: currentLat, lng: currentLng };
+                        bendTrain(this, pos.lat, pos.lng, heading);
                         this.renderer.resetState();
                         this.renderer.clearDepth(); // 列車畫在建築之上
                         this.renderer.render(this.scene, this.camera);
@@ -4383,6 +4503,8 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
             errorMsg.style.display = 'block';
         }
 
+        // 行政區反向地理編碼：先Nominatim，區在suburb欄位
+        // 【修改】原本註解夾在 async 與 function 中間，造成整支程式語法錯誤
         async function fetchTaiwanRegion(lat, lng) { return fallbackNominatimGeocode(lat, lng);
             try {
                 const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=zh`;
