@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226a 註解版
+列車即時偵測 v1226b 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226a 註解版
+列車即時偵測 v1226b 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226a 程式碼註解版
+<!-- 列車即時偵測 v1226b 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -737,7 +737,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226a</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226b</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1017,11 +1017,12 @@ const TRAINS={
  // TEMU1000 太魯閣號：流線車頭，白色車身配橘色帶。
  '太魯閣':{note:'TEMU1000 太魯閣號：流線車頭，白色車身配橘色帶。',n:3.6,side:side(W,[[.3,.39,O]]),nose:(t,h,a)=>lamp(t,h,a)?K:windshield(t,h,a)?K:inR(h,.3,.39)?O:null},
  // 莒光號：橘色平面車頭機車，車廂為橘色車身、米色窗帶、白線。
- '莒光':{note:'莒光號：橘色平面車頭機車，車廂為橘色車身、米色窗帶、白線。',base:O,side:locoSide,face:locoFace,
+ // 【新增】loco:true = 機車頭牽引 4 節車廂
+ '莒光':{loco:true,note:'莒光號：橘色平面車頭機車，車廂為橘色車身、米色窗帶、白線。',base:O,side:locoSide,face:locoFace,
    car:{base:O,side:(h,z)=>h>.93?'#c6ccd2':inR(h,.57,.76)&&z%1.5>.3&&inR(z,2,L-2)?K:inR(h,.52,.82)&&inR(z,1.8,L-1.8)?C:inR(h,.41,.45)?W:O,
    face:[[-.7,.15,1.4,2.75,K],[-.45,.3,.9,2.4,O],[-.28,1.6,.56,.8,K],...lights(1.2,R)]}},
  // PP 自強號：機車頭與莒光號相同，車廂為銀灰車身、橘色窗帶、紅色細線。
- 'PP自強':{note:'PP 自強號：機車頭與莒光號相同，車廂為銀灰車身、橘色窗帶、紅色細線。',base:O,side:locoSide,face:locoFace,
+ 'PP自強':{loco:true,note:'PP 自強號：機車頭與莒光號相同，車廂為銀灰車身、橘色窗帶、紅色細線。',base:O,side:locoSide,face:locoFace,
    car:{base:S,side:(h,z)=>h>.93?'#8f969d':inR(h,.57,.76)&&z%1.5>.3&&inR(z,2,L-2)?K:inR(h,.5,.84)?O:inR(h,.36,.4)||inR(h,.25,.28)?R:S,
    face:[[-1.45,1.65,2.9,1.15,O],[-.7,.15,1.4,2.75,K],[-.45,.3,.9,2.4,S],[-.28,1.6,.56,.8,K],...lights(1.2,R)]}},
  // EMU900 區間車：流線車頭，黑色臉部，綠色帶。
@@ -1095,11 +1096,39 @@ function keyFor(name){
 let auto='EMU900',manual='';
 try{manual=localStorage.getItem('trainModel')||''}catch(e){}
 const current=()=>TRAINS[manual]?manual:auto;
-// 第 i 節(0=車頭, 3=末節)的面
+// 【新增】末節編號：機車牽引型為 4（不含車頭共 4 節車廂），其他車型為 3（共 4 節）
+const lastIndex=key=>TRAINS[key].loco?4:3;
+// 【新增】機車車頭正面：中段微凸的橫向稜線（z 往前凸），依座標分格上色
+function locoNose(){
+  const xs=[-1.36,-1.15,-1.1,-.82,-.3,-.1,.1,.3,.82,1.1,1.15,1.36];
+  const ys=[0,.5,1.05,1.25,1.35,1.52,1.62,1.75,2.05,2.95,3.25,3.35];
+  const zf=y=>L+(y<=1.57?.15+.4*y/1.57:.55-.5*(y-1.57)/(H-1.57));
+  const paint=(x,y)=>{
+    const a=Math.abs(x);
+    if(y<.5)return '#24272c';
+    if(y>1.52&&y<1.62)return '#ffb066';
+    if(y>2.05&&y<2.95&&a>.1&&a<1.15)return '#6b8294';
+    if(y>1.75&&y<3.25)return K;
+    if(y>1.35&&y<1.52&&a<.3)return W;
+    if(y>1.05&&y<1.25&&a>.82&&a<1.1)return W;
+    return O;
+  };
+  const faces=[];
+  for(let j=0;j<ys.length-1;j++){
+    const y0=ys[j],y1=ys[j+1],ym=(y0+y1)/2;
+    for(let i=0;i<xs.length-1;i++)
+      faces.push({p:[[xs[i],y0,zf(y0)],[xs[i+1],y0,zf(y0)],[xs[i+1],y1,zf(y1)],[xs[i],y1,zf(y1)]],c:paint((xs[i]+xs[i+1])/2,ym)});
+    // 兩側補面，避免稜線凸出後露出縫隙
+    for(const x of [xs[0],xs[xs.length-1]])
+      faces.push({p:[[x,y0,L-.1],[x,y0,zf(y0)],[x,y1,zf(y1)],[x,y1,L-.1]],c:O});
+  }
+  return faces;
+}
+// 第 i 節(0=車頭, 末節見 lastIndex)的面
 function carFaces(key,i){
   const d=TRAINS[key];
-  if(i===0)return build(d);
-  if(i<3)return build(d.car?{...d.car,face:null}:{side:d.side,base:'#8a9199'});
+  if(i===0)return d.loco?build({...d,face:null}).concat(locoNose()):build(d);
+  if(i<lastIndex(key))return build(d.car?{...d.car,face:null}:{side:d.side,base:'#8a9199'});
   const turn=a=>a.map(([x,y,z])=>[-x,y,L-z]);
   return build(d.car||d,true).map(f=>({...f,p:turn(f.p),d:f.d&&f.d.map(q=>({...q,p:turn(q.p)}))}));
 }
@@ -1110,9 +1139,11 @@ function geometry(key,i){
     const flat=p.map(v=>new THREE.Vector2(v[0],v[1]));
     const tris=lift?THREE.ShapeUtils.triangulateShape(flat,[]):p.slice(2).map((_,k)=>[0,k+1,k+2]);
     c.set(color);
-    for(const t of tris)for(const k of t){const [x,y,z]=p[k];pos.push(x,y+.8,z/L*20-10+lift);col.push(c.r,c.g,c.b)}
+    for(const t of tris)for(const k of t){const [x,y,z]=p[k];pos.push(x,y+.8,z/L*len-10+lift);col.push(c.r,c.g,c.b)}
   };
-  const dir=i===3?-1:1;
+  const dir=i===lastIndex(key)?-1:1;
+  // 【新增】莒光/PP 機車頭縮短（長度 20→16，車尾位置不變，只縮前端）
+  const len=(TRAINS[key].loco&&i===0)?16:20;
   for(const f of carFaces(key,i)){add(f.p,f.c,0);(f.d||[]).forEach((q,n)=>add(q.p,q.c,dir*.02*(n+1)))}
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
@@ -1125,23 +1156,34 @@ function paintFlat(el){
   const key=current();
   if(el.dataset.model===key)return;
   el.dataset.model=key;
+  const loco=!!TRAINS[key].loco, last=lastIndex(key);
+  // 【新增】第 5 節（平面）：只有機車牽引型顯示；超出 SVG 框的部分靠 overflow:visible 呈現
+  const svg=el.querySelector('.flat-car').parentNode;
+  if(!svg.querySelector('[data-cy="239"]')){
+    const extra=document.createElementNS('http://www.w3.org/2000/svg','g');
+    extra.setAttribute('class','flat-car'); extra.setAttribute('data-cy','239'); svg.appendChild(extra);
+  }
   const [body,stripe,face,k,cb,cs]=FLAT[key];
   el.querySelectorAll('.flat-car').forEach((g,i)=>{
-    const y=16+50*i,b=i&&cb?cb:body,s=i&&cs?cs:stripe,end=y+46;
-    const r=i===0?k:(i===3&&!cb?k:4);
-    const shape=i===3
+    g.style.display=i<=last?'':'none';
+    // 【新增】機車頭平面長度縮短：上緣下移 8
+    const y=16+50*i+(loco&&i===0?8:0),b=i&&cb?cb:body,s=i&&cs?cs:stripe,end=16+50*i+46;
+    const r=i===0?k:(i===last&&!cb?k:4);
+    const shape=i===last
       ?`M4 ${y+4}Q4 ${y} 8 ${y}H22Q26 ${y} 26 ${y+4}V${end-r}Q26 ${end} 15 ${end}T4 ${end-r}Z`
       :`M4 ${end}V${y+r}Q4 ${y} 15 ${y}T26 ${y+r}V${end}Z`;
-    let h=i===0?'<path d="M15 0L27 14H20V18H10V14H3Z" fill="#2563eb"/>':'';
+    let h=i===0?`<path d="M15 0L27 14H20V18H10V14H3Z" fill="#2563eb" transform="translate(0 ${loco?8:0})"/>`:'';
     h+=`<path d="${shape}" fill="${b}" stroke="#667" stroke-width="1"/>`;
     h+=`<path d="M7 ${y+14}V${end-6}M23 ${y+14}V${end-6}" stroke="${s}" stroke-width="2.4" fill="none"/>`;
     h+=`<rect x="10" y="${y+18}" width="10" height="14" rx="3" fill="#aab3bd"/>`;
     if(i===0)h+=`<path d="M7 ${y+7}Q15 ${y+2} 23 ${y+7}L22 ${y+13}H8Z" fill="${face}"/>`;
-    if(i===3)h+=`<circle cx="10" cy="${end-4}" r="2.2" fill="#ff2222"/><circle cx="20" cy="${end-4}" r="2.2" fill="#ff2222"/>`;
+    // 【新增】機車車頭的稜線
+    if(loco&&i===0)h+=`<path d="M6 ${y+4}Q15 ${y-1} 24 ${y+4}" stroke="#ffb066" stroke-width="1.6" fill="none"/>`;
+    if(i===last)h+=`<circle cx="10" cy="${end-4}" r="2.2" fill="#ff2222"/><circle cx="20" cy="${end-4}" r="2.2" fill="#ff2222"/>`;
     g.innerHTML=h;
   });
 }
-return {keyFor,geometry,paintFlat,current,
+return {keyFor,geometry,paintFlat,current,lastIndex,
   keys:Object.keys(TRAINS),
   setType:name=>{auto=keyFor(name)},
   setManual:v=>{manual=v;try{localStorage.setItem('trainModel',v)}catch(e){}},
@@ -1405,7 +1447,7 @@ return {keyFor,geometry,paintFlat,current,
         }
         // 把車身、光影、車燈、尾燈依車廂分組，之後每節可各自移動與轉向
         function rigTrain(layer, train) {
-            const zs = [32, 11, -10, -31];
+            const zs = [32, 11, -10, -31, -52]; // 【新增】第 5 節位置
             const cars = train.children.filter(o => o.isGroup && o !== layer.glowShell && o !== layer.lamps);
             const others = train.children.filter(o => !cars.includes(o) && o !== layer.glowShell);
             layer.rigs = zs.map(z => { const g = new THREE.Group(); g.position.z = z; g.userData.z = z; train.add(g); return g; });
@@ -1442,8 +1484,8 @@ layer.glowParts.forEach(g => { g.visible = layer.glowShell.visible; });
         }
         // 【修改】平面列車沿軌道彎曲：算出四節車廂在 SVG 內的位置與角度
         function bendFlatTrain(trainEl, heading, trainScale) {
+            TrainModels.paintFlat(trainEl); // 依車型重畫；【新增】第 5 節在此建立，需先執行
             const cars = trainEl.querySelectorAll('.flat-car');
-            TrainModels.paintFlat(trainEl); // 依車型重畫
 if (!cars.length || !userMarker) return;
             const at = userMarker.getLngLat();   // 列車目前顯示的位置
             const zoom = map.getZoom();
@@ -2840,7 +2882,10 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                         // 四節車廂：幾何由 TrainModels 依車型產生（render 時切換）
 const carMat = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.45, side:THREE.DoubleSide});
 this.modelKey = null;
-this.carMeshes = [32,11,-10,-31].map(z => {
+// 【新增】被建築擋住的部分改用半透明畫出
+this.carMat = carMat;
+this.ghostMat = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.45, transparent:true, opacity:0.4, depthFunc:THREE.GreaterDepth, depthWrite:false});
+this.carMeshes = [32,11,-10,-31,-52].map(z => {
   const g = new THREE.Group(); g.position.z = z;
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), carMat);
   g.add(mesh); train.add(g); return mesh;
@@ -2855,7 +2900,7 @@ this.train = train; this.scene.add(train);
                         gx.fillStyle=grad; gx.fillRect(0,0,128,128);
                         this.glowShellMat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc), color:0x2563eb, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
                         this.glowShell = new THREE.Group();
-                        [32,11,-10,-31].forEach(z => {
+                        [32,11,-10,-31,-52].forEach(z => {
                             const ground = new THREE.Mesh(new THREE.PlaneGeometry(15,30), this.glowShellMat);
                             ground.rotation.x=-Math.PI/2; ground.position.set(0,0.5,z);
                             this.glowShell.add(ground);
@@ -2870,7 +2915,7 @@ this.train = train; this.scene.add(train);
                         });
                         train.add(this.glowShell);
                         this.glowLights = [];
-                        [32,11,-10,-31].forEach(z => {
+                        [32,11,-10,-31,-52].forEach(z => {
                             const gl2 = new THREE.PointLight(0x2563eb, 0, 90);
                             gl2.position.set(0, 6, z); train.add(gl2);
                             this.glowLights.push(gl2);
@@ -2952,13 +2997,31 @@ this.train = train; this.scene.add(train);
 const key = TrainModels.current();
 if (this.modelKey !== key) {
   this.modelKey = key;
-  this.carMeshes.forEach((mesh, i) => { mesh.geometry.dispose(); mesh.geometry = TrainModels.geometry(key, i); });
+  // 【新增】依車型決定顯示幾節；機車頭縮短後，車燈與頭燈跟著後移 4
+  const last = TrainModels.lastIndex(key), isLoco = last === 4;
+  this.rigs.forEach((r, i) => { r.visible = i <= last; });
+  [this.lamps, this.headLight, this.headLight && this.headLight.target].forEach(o => {
+    if (!o) return;
+    if (o.userData.baseZ === undefined) o.userData.baseZ = o.position.z;
+    o.position.z = o.userData.baseZ - (isLoco ? 4 : 0);
+  });
+  this.carMeshes.forEach((mesh, i) => { mesh.geometry.dispose(); mesh.geometry = i <= last ? TrainModels.geometry(key, i) : new THREE.BufferGeometry(); });
 }
 // 【修改】各節車沿軌道彎曲
                         const pos = followTrainNo && followTrainPos ? followTrainPos : { lat: currentLat, lng: currentLng };
                         bendTrain(this, pos.lat, pos.lng, heading);
                         this.renderer.resetState();
-                        this.renderer.clearDepth(); // 列車畫在建築之上
+                        // 【新增】不再清除深度（原本清除後列車整台蓋在建築上，像浮在空中）
+// 第一遍：只畫「在建築後面」的部分，半透明
+const glowOn = this.glowShell && this.glowShell.visible, lampOn = this.lamps && this.lamps.visible;
+if (this.glowShell) this.glowShell.visible = false;
+if (this.lamps) this.lamps.visible = false;
+this.carMeshes.forEach(m => { m.material = this.ghostMat; });
+this.renderer.render(this.scene, this.camera);
+// 第二遍：沒被擋住的部分照常實心畫出
+this.carMeshes.forEach(m => { m.material = this.carMat; });
+if (this.glowShell) this.glowShell.visible = glowOn;
+if (this.lamps) this.lamps.visible = lampOn;
                         this.renderer.render(this.scene, this.camera);
                         this.map.triggerRepaint();
                     }
