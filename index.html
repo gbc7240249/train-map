@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1225h 註解版
+列車即時偵測 v1225i 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1225h 註解版
+列車即時偵測 v1225i 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1225h 程式碼註解版
+<!-- 列車即時偵測 v1225i 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -729,7 +729,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225h</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225i</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4381,7 +4381,7 @@
                 if (!village && data.locality && (data.locality.endsWith('村') || data.locality.endsWith('里'))) village = data.locality;
 
                 const fullRegion = (town && town!==county ? `${county}${town}${village}` : `${county}${village}`).trim();
-                if (fullRegion) {
+                if (fullRegion && town) {
                     regionDisplay.textContent = fullRegion;
                 } else {
                     fallbackNominatimGeocode(lat, lng);
