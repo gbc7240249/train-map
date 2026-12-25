@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226i 註解版
+列車即時偵測 v1226j 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226i 註解版
+列車即時偵測 v1226j 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226i 程式碼註解版
+<!-- 列車即時偵測 v1226j 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226i</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226j</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -985,6 +985,265 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
     <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
 <script>
+/* 貼圖車型模組：EMU3000、普悠瑪、太魯閣、EMU900、EMU500、鳴日、山嵐、海風 */
+window.TexturedModels=(()=>{
+const L=14,H=3.4,HW=1.45;
+const NOSE={'EMU3000':4.2,'普悠瑪':3.8,'太魯閣':3.6,'EMU900':2.6,'EMU500':.35,'鳴日':.35,'鳴日機':1.2,'山嵐':.35,'海風':.35};
+const DIESEL={'山嵐':['#c9d63f','#eef2c4'],'海風':['#7fd0c8','#dcf2ef']};
+const K='#1c232c',GL='#26302f';
+// ---------- 貼圖繪製：d = 距車頭比例(0~1)，h = 車身高度比例(0~1) ----------
+function canvas(w,h,base){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,w,h);return [c,g]}
+function sideTex(key,head){
+  const base={'EMU900':'#c9cbcd','EMU500':'#b9bec4'}[key]||'#eeefef';
+  const [c,g]=canvas(1400,340,base);
+  const X=d=>(1-d)*1400, Y=h=>(1-h)*340;
+  const box=(d0,d1,h0,h1,col,r=0)=>{g.fillStyle=col;g.beginPath();g.roundRect(X(d1),Y(h1),X(d0)-X(d1),Y(h0)-Y(h1),r);g.fill()};
+  const poly=(pts,col)=>{g.fillStyle=col;g.beginPath();pts.forEach(([d,h],i)=>g[i?'lineTo':'moveTo'](X(d),Y(h)));g.fill()};
+  const line=(pts,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(X(pts[0][0]),Y(pts[0][1]));
+    for(let i=1;i<pts.length;i+=2)g.quadraticCurveTo(X(pts[i][0]),Y(pts[i][1]),X(pts[i+1][0]),Y(pts[i+1][1]));g.stroke()};
+  const door=(d,w,h0,h1,col,twin)=>{box(d,d+w,h0,h1,'#8d949a',6);box(d+.003,d+w-.003,h0+.01,h1-.01,col,5);
+    if(twin){box(d+.008,d+w/2-.005,.45,.68,GL,5);box(d+w/2+.005,d+w-.008,.45,.68,GL,5);box(d+w/2-.001,d+w/2+.001,h0,h1,'#333')}
+    else box(d+w*.25,d+w*.75,.48,.72,GL,7)};
+  const row=(d0,d1,n,h0,h1)=>{const s=(d1-d0)/n;for(let i=0;i<n;i++)box(d0+i*s+s*.12,d0+i*s+s*.88,h0,h1,GL,8)};
+  box(0,1,0,.045,'#8f969c');
+  if(key==='EMU3000'){
+    box(0,1,.955,1,'#60666c');
+    const cols=['#d4566a','#5cb3d9','#e8cc3a','#6d9a8c'];
+    const band=(a,b)=>{const s=(b-a)/4;cols.forEach((col,i)=>poly([[a+i*s,.91],[a+(i+1)*s,.91],[a+(i+1)*s-.012,.955],[a+i*s-.012,.955]],col))};
+    band(head?.68:.02,head?.88:.1); if(!head)band(.7,.99);
+    if(head){door(.2,.055,.08,.82,'#eeefef');door(.84,.05,.08,.82,'#eeefef');row(.32,.82,10,.43,.66)}
+    else{door(.13,.05,.08,.82,'#eeefef');door(.93,.05,.08,.82,'#eeefef');row(.2,.88,13,.43,.66)}
+    if(head){poly([[0,0],[0,.45],[.1,.72],[.2,1],[.31,1],[.31,.9],[.22,.84],[.12,.6],[.04,.4]],'#4a5056');
+      poly([[.1,.62],[.17,.76],[.24,.79],[.2,.65]],K)}
+  }
+  if(key==='普悠瑪'){
+    const red='#c4161c';
+    const stripe=(a,b,r)=>{g.save();g.beginPath();g.roundRect(X(b),Y(.235),X(a)-X(b),Y(.05)-Y(.235),r);g.clip();box(a,b,.05,.235,red);box(a,b,.108,.128,'#eeefef');g.restore()};
+    stripe(head?.22:0,.468,[0,28,0,0]); stripe(.532,1,[28,0,0,0]);
+    row(head?.42:.2,.9,head?9:11,.38,.62); box(.91,.955,.38,.62,GL,8);
+    door(head?.33:.09,.05,.05,.82,'#eeefef'); door(.945,.045,.05,.82,'#eeefef');
+    if(head){poly([[0,.3],[0,.42],[.09,.68],[.17,.92],[.21,1],[.3,1],[.3,.94],[.2,.91],[.11,.66],[.04,.45]],red);
+      poly([[.08,.56],[.12,.71],[.19,.74],[.18,.56]],K); door(.2,.035,.08,.8,'#eeefef')}
+  }
+  if(key==='太魯閣'){
+    const O='#f28a1a';
+    box(0,1,0,.3,'#c3c6c9'); box(0,1,0,.045,'#8f969c');
+    box(head?.2:0,1,.39,.65,'#33373b');
+    row(head?.3:.12,.88,head?10:12,.41,.63);
+    box(head?.2:0,1,.295,.39,O);
+    if(head){poly([[.205,.39],[.11,.37],[.015,.2],[.012,.14],[.1,.29],[.205,.295]],O);
+      poly([[.09,.58],[.13,.72],[.19,.73],[.19,.55]],K)}
+    [head?.27:.02,.92].forEach(d=>{g.strokeStyle='#222';g.lineWidth=5;g.strokeRect(X(d+.055),Y(.86),.055*1400,Y(.04)-Y(.86));box(d+.014,d+.04,.48,.72,GL,8)});
+  }
+  if(key==='EMU900'){
+    const G='#aef22a';
+    box(0,1,.16,.28,G);
+    [.19,.47,.74].forEach(d=>{door(d,.067,.03,.77,'#c9cbcd',true);box(d,d+.067,.16,.28,'rgba(174,242,42,.55)')});
+    [.3,.375,.57,.645].forEach(d=>box(d,d+.063,.4,.67,GL,14));
+    if(!head)box(.09,.155,.4,.67,GL,14); box(.85,.915,.4,.67,GL,14);
+    if(head){poly([[0,.16],[0,.28],[.09,.28],[.12,.16]],G);poly([[0,.45],[.04,.82],[.11,1],[.14,1],[.07,.7],[.05,.45]],K);
+      door(.11,.035,.08,.78,'#c9cbcd')}
+  }
+  if(key==='EMU500'){
+    const B='#1f4796';
+    box(0,1,.285,.315,B); box(0,1,.235,.25,B); box(0,1,.82,.835,B);
+    [.18,.475,.77].forEach(d=>door(d,.055,.04,.77,'#b9bec4',true));
+    [.07,.27,.35,.56,.64,.86].forEach(d=>box(d,d+.07,.45,.67,GL,9));
+    if(head){poly([[0,0],[0,1],[.13,1],[.035,0]],B);g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(X(.14),Y(1));g.lineTo(X(.045),Y(0));g.stroke();
+      box(.02,.05,.5,.72,GL,6)}
+  }
+  if(key==='鳴日機'){
+    const O='#e8561a';box(0,1,0,1,'#17181a');
+    poly([[0,0],[0,.56],[.17,.56],[.22,.5],[.33,.12],[.35,0]],O);
+    line([[0,.66],[.1,.66],[.17,.64],[.23,.58],[.34,.12]],O,9);
+    [.09,.83].forEach(d=>{g.strokeStyle='#777';g.lineWidth=3;g.strokeRect(X(d+.06),Y(.86),.06*1400,Y(.14)-Y(.86));box(d+.012,d+.048,.62,.8,'#3d4a52',5)});
+    [[.02,.075],[.925,.98]].forEach(([a,b])=>box(a,b,.62,.83,'#3d4a52',6));
+    for(let d=.25;d<.74;d+=.082){g.strokeStyle='#33363a';g.lineWidth=3;g.strokeRect(X(d+.07),Y(.88),.07*1400,Y(.18)-Y(.88))}
+  }
+  if(key==='鳴日'){
+    const O='#e8561a';box(0,1,0,1,'#17181a');box(0,1,0,.33,O);box(0,1,.36,.385,O);
+    [.008,.945].forEach(d=>{g.strokeStyle='#777';g.lineWidth=3;g.strokeRect(X(d+.047),Y(.84),.047*1400,Y(.05)-Y(.84));box(d+.012,d+.035,.45,.68,'#44525c',4)});
+    [[.10,.15],[.165,.2],[.21,.29],[.34,.435],[.455,.55],[.575,.67],[.70,.79],[.81,.845],[.855,.89]].forEach(([a,b])=>box(a,b,.42,.66,'#44525c',7));
+  }
+  if(DIESEL[key]){
+    const [top,low]=DIESEL[key],gr=g.createLinearGradient(0,0,0,340);gr.addColorStop(0,top);gr.addColorStop(.45,top);gr.addColorStop(1,low);
+    g.fillStyle=gr;g.fillRect(0,0,1400,340);box(0,1,0,.045,'#8f969c');
+    [.19,.80].forEach(d=>door(d,.047,.06,.79,low==='#dcf2ef'?'#a5ddd7':'#d6e06c',true));
+    [[.26,.32],[.35,.41],[.605,.67],[.71,.77],[.885,.935]].forEach(([a,b])=>box(a,b,.45,.71,'#4a565c',12));
+    box(.455,.545,.35,.74,'#4a565c',8);
+    if(head){box(.03,.085,.5,.73,'#4a565c',8);door(.1,.04,.06,.79,top)}
+  }
+  return c;
+}
+function frontTex(key,tail){
+  const base={'EMU900':'#cfd1d3','EMU500':'#1f4796'}[key]||'#eeefef';
+  const [c,g]=canvas(290,340,base);
+  const X=x=>(x+HW)*100, Y=h=>(1-h)*340;
+  const poly=(pts,col)=>{g.fillStyle=col;g.beginPath();pts.forEach(([x,h],i)=>g[i?'lineTo':'moveTo'](X(x),Y(h)));g.fill()};
+  const both=(pts,col)=>{poly(pts,col);poly(pts.map(([x,h])=>[-x,h]),col)};
+  const rect=(x0,x1,h0,h1,col,r=0)=>{g.fillStyle=col;g.beginPath();g.roundRect(X(x0),Y(h1),(x1-x0)*100,Y(h0)-Y(h1),r);g.fill()};
+  const lamp=tail?'#d51d1d':'#fffbe0';
+  if(key==='EMU3000'){
+    g.fillStyle='#50575d';g.beginPath();g.moveTo(X(-1.3),Y(1));g.lineTo(X(1.3),Y(1));
+    g.bezierCurveTo(X(1.3),Y(.5),X(.6),Y(.22),X(0),Y(.22));g.bezierCurveTo(X(-.6),Y(.22),X(-1.3),Y(.5),X(-1.3),Y(1));g.fill();
+    poly([[-.85,.82],[.85,.82],[.55,.55],[-.55,.55]],'#2a3238');
+    both([[.45,.36],[.95,.43],[.9,.37],[.47,.32]],lamp);
+    rect(-.3,.3,.93,.97,lamp,6); rect(-1.45,1.45,0,.05,'#8f969c');
+  }
+  if(key==='普悠瑪'){
+    const red='#c4161c';
+    poly([[-1.15,1],[1.15,1],[.95,.7],[.5,.42],[.45,.13],[-.45,.13],[-.5,.42],[-.95,.7]],red);
+    poly([[-1.05,.86],[1.05,.86],[.85,.66],[-.85,.66]],'#3c4449');
+    both([[.3,.54],[.8,.58],[.7,.49],[.35,.48]],lamp);
+    both([[.45,.97],[.85,.97],[.85,.92],[.45,.92]],lamp);
+    rect(-.012,.012,.02,.35,'#8d949a');
+  }
+  if(key==='太魯閣'){
+    rect(-1.25,1.25,.56,.95,'#30363b',26); rect(-1.15,1.15,.59,.8,'#59636a',12);
+    both([[.55,.47],[1.05,.52],[.95,.42],[.6,.4]],lamp);
+    g.strokeStyle='#f28a1a';g.lineWidth=13;g.beginPath();g.moveTo(X(-1.45),Y(.38));
+    g.bezierCurveTo(X(-1),Y(.2),X(1),Y(.2),X(1.45),Y(.38));g.stroke();
+    rect(-.25,.25,.94,.98,lamp,8);
+  }
+  if(key==='EMU900'){
+    rect(-1.45,1.45,.18,.29,'#aef22a'); rect(-1.12,1.12,.34,.95,K,48); rect(-.95,.95,.58,.9,'#59666e',26);
+    rect(-.8,.8,.2,.34,'#e4e6e8',14); both([[.55,.47],[.98,.55],[.9,.45],[.6,.41]],lamp);
+    rect(-.5,.5,.24,.28,'#fff'); rect(-1.45,1.45,0,.12,'#4a5056');
+  }
+  if(key==='EMU500'){
+    rect(-1.45,1.45,.88,1,'#b9bec4');
+    both([[.55,.5],[1.2,.5],[1.2,.82],[.55,.82]],K);
+    rect(-.42,.42,.16,.86,'#8d949a'); rect(-.36,.36,.18,.84,'#1f4796'); rect(-.24,.24,.52,.76,K,6);
+    both([[.45,.34],[1.45,.34],[1.45,.37],[.45,.37]],'#fff');
+    both([[.7,.4],[1,.4],[1,.46],[.7,.46]],lamp);
+    rect(-1.45,1.45,0,.17,'#f2c21a'); g.save();g.beginPath();g.rect(0,Y(.17),290,.17*340);g.clip();
+    for(let x=-100;x<360;x+=52){g.fillStyle='#1c1c1c';g.beginPath();g.moveTo(x,340);g.lineTo(x+26,340);g.lineTo(x+70,Y(.17));g.lineTo(x+44,Y(.17));g.fill()} g.restore();
+  }
+  if(key==='鳴日機'){
+    const O='#e8561a';g.fillStyle='#17181a';g.fillRect(0,0,290,340);
+    if(!tail){poly([[-1.45,0],[-1.45,.55],[0,.44],[1.45,.55],[1.45,0]],O);
+      g.strokeStyle='#17181a';g.lineWidth=9;g.beginPath();g.moveTo(X(-1.45),Y(.46));g.quadraticCurveTo(X(0),Y(.29),X(1.45),Y(.46));g.stroke();
+      g.fillStyle='#d9b45a';g.beginPath();g.arc(X(0),Y(.62),20,0,7);g.fill();
+      [-.75,.75].forEach(x=>{rect(x-.26,x+.26,.58,.66,'#ddd',3);g.fillStyle='#111';g.font='bold 20px sans-serif';g.textAlign='center';g.fillText('E405',X(x),Y(.595))});}
+    both([[.1,.9],[1.2,.9],[1.25,.7],[.1,.7]],'#59666e');
+    [-.14,.14].forEach(x=>{g.fillStyle=lamp;g.beginPath();g.arc(X(x),Y(.95),11,0,7);g.fill()});
+  }
+  if(key==='鳴日'){g.fillStyle='#17181a';g.fillRect(0,0,290,340);rect(-1.45,1.45,0,.33,'#e8561a');rect(-.45,.45,.08,.82,'#2b2d30',8);both([[.9,.2],[1.1,.2],[1.1,.27],[.9,.27]],lamp)}
+  if(DIESEL[key]){
+    const [top,low]=DIESEL[key],gr=g.createLinearGradient(0,0,0,340);gr.addColorStop(.35,top);gr.addColorStop(.95,low);g.fillStyle=gr;g.fillRect(0,0,290,340);
+    rect(-1.25,-.55,.48,.85,'#56636a',16);rect(.55,1.25,.48,.85,'#56636a',16);rect(-.3,.3,.45,.86,'#56636a',8);
+    [-.9,.9].forEach(x=>{rect(x-.3,x+.3,.26,.36,'#e9ecee',16);g.fillStyle=lamp;g.beginPath();g.arc(X(x-.12),Y(.31),10,0,7);g.arc(X(x+.14),Y(.31),10,0,7);g.fill()});
+    g.fillStyle='#55605a';g.font='30px serif';g.textAlign='center';[...key].forEach((ch,i)=>g.fillText(ch,145,Y(.33)+i*34));
+    rect(-1.45,1.45,0,.08,'#4a5056');
+  }
+  return c;
+}
+// 由側面貼圖挑出車窗顏色，做成發光貼圖
+function glowTex(src){
+  const [c,g]=canvas(src.width,src.height,'#000');
+  const a=src.getContext('2d').getImageData(0,0,src.width,src.height).data,out=g.getImageData(0,0,c.width,c.height);
+  const win=new Set([GL,'#44525c','#4a565c','#3d4a52'].map(h=>parseInt(h.slice(1),16)));
+  for(let i=0;i<a.length;i+=4)if(win.has(a[i]<<16|a[i+1]<<8|a[i+2])){out.data[i]=255;out.data[i+1]=214;out.data[i+2]=132}
+  g.putImageData(out,0,0);return c;
+}
+
+const range=(a,b,n)=>Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
+const tex=c=>{const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t};
+const mat=o=>new THREE.MeshStandardMaterial(Object.assign({roughness:.5,side:THREE.DoubleSide},o));
+// 鳴日號車尾端面貼圖
+function tailTex(){
+  const [c,g]=canvas(290,340,'#17181a');g.clearRect(0,0,290,340);
+  const rect=(x,y,w,h,col,r=0)=>{g.fillStyle=col;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()};
+  rect(0,0,290,340,'#17181a',[55,55,0,0]);rect(0,205,290,135,'#e8561a');rect(0,188,290,8,'#e8561a');
+  rect(90,62,110,278,'#08090a',6);rect(108,85,74,150,'#20262a',6);rect(108,190,74,6,'#777');
+  rect(22,38,22,24,'#f5c928',4);for(const x of [24,226])rect(x,230,40,40,'#8f1410',6);
+  return c;
+}
+// 一節車廂：kind = loco(機車頭) / head(車頭) / mid(中間) / tail(車尾)
+function build(key,kind){
+  const loco=kind==='loco',head=loco||kind==='head'||(kind==='tail'&&key!=='鳴日'),isTail=kind==='tail';
+  const shape=loco?'鳴日機':key,len=loco?16:20,n=NOSE[shape],r=.55,streamlined=n>1&&!loco;
+  const right=range(0,H-r,8).map(y=>[HW,y]);
+  range(0,Math.PI/2,8).slice(1).forEach(q=>right.push([HW-r+r*Math.cos(q),H-r+r*Math.sin(q)]));
+  right.push([0,H]);
+  const ring=right.concat(right.slice(0,-1).reverse().map(([x,y])=>[-x,y]));
+  const zs=loco?[0,.4,.8,1.2].concat(range(1.2,L-1.2,8).slice(1,-1),[L-1.2,L-.8,L-.4,L]):head?range(0,L-n,8).concat(range(L-n,L,streamlined?36:4).slice(1)):range(0,L,8);
+  const at=([x,y],z)=>{
+    if(loco){const s=Math.max(0,y-2)*.55,f=Math.max(0,(z-(L-n))/n),b=Math.max(0,(n-z)/n);return [x,y,z-f*s+b*s]}
+    if(!head)return [x,y,z];
+    const t=Math.max(0,(z-(L-n))/n);
+    const w=streamlined?Math.sqrt(1-.8*t**2.6):1-.06*t*t;
+    const top=streamlined?H-(H-1.5)*t**1.7:H-.05*t;
+    const bot=streamlined?.35*t**3:0;
+    return [x*w,bot+y*(top-bot)/H,z];
+  };
+  const groups=[[],[],[],[]]; // 側面、車頭、車頂、深灰
+  const push=(m,p)=>{groups[m].push(p[0],p[1],p[2],p[0],p[2],p[3])};
+  const V=p=>new THREE.Vector3(...p);
+  for(let i=0;i<zs.length-1;i++)for(let j=0;j<ring.length;j++){
+    const a=ring[j],b=ring[(j+1)%ring.length];
+    const p=[at(a,zs[i]),at(b,zs[i]),at(b,zs[i+1]),at(a,zs[i+1])];
+    const nv=V(p[2]).sub(V(p[0])).cross(V(p[3]).sub(V(p[1]))).normalize(),nose=head&&(zs[i]+zs[i+1])/2>L-n;
+    let m=0;
+    if(j===ring.length-1)m=3;
+    else if(nose&&Math.abs(nv.x)<.62)m=1;
+    else if(Math.abs(nv.y)>.75&&p[0][1]>H/2)m=2;
+    push(m,p);
+  }
+  if(loco){for(const [z,m] of [[L,1],[0,3]])for(let k=0;k<right.length-1;k++){const a=right[k],b=right[k+1];push(m,[at(a,z),at(b,z),at([-b[0],b[1]],z),at([-a[0],a[1]],z)])}}
+  else for(const [z,m] of [[L,head?1:3],[0,3]]){const pts=ring.map(q=>at(q,z));for(let k=1;k<pts.length-1;k++)groups[m].push(pts[0],pts[k],pts[k+1])}
+  const roof={'EMU900':'#c9cbcd','EMU500':'#aab0b6','鳴日':'#232426','鳴日機':'#232426','山嵐':'#cdd3d6','海風':'#cdd3d6'}[shape]||'#dfe1e3';
+  const side=sideTex(shape,head);
+  const mats=[mat(loco?{map:tex(side)}:{map:tex(side),emissiveMap:tex(glowTex(side)),emissive:'#ffffff',emissiveIntensity:0}),
+    mat({map:tex(frontTex(shape,isTail))}),mat({color:roof}),mat({color:'#3a3f45'})];
+  const lists=groups.map(list=>({pos:list.flatMap(([x,y,z])=>[x,y+.8,z/L*len-10]),uv:list.flatMap(([x,y,z])=>[z/L,y/H])}));
+  lists[1].uv=groups[1].flatMap(([x,y])=>[(x+HW)/(2*HW),y/H]);
+  // 併入額外零件（轉向架、車輪、車頂設備），讓整節車仍是單一 mesh
+  const add=(g,m)=>{const t=g.index?g.toNonIndexed():g;
+    if(!lists[m])lists[m]={pos:[],uv:[]};
+    lists[m].pos.push(...t.attributes.position.array);lists[m].uv.push(...t.attributes.uv.array)};
+  const box=(w,h,d,x,y,z,m=3)=>add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),m);
+  const wheel=(rad,x,z)=>add(new THREE.CylinderGeometry(rad,rad,.25,14).rotateZ(Math.PI/2).translate(x,.4,z),3);
+  if(loco){ // 三軸轉向架
+    box(2,.4,4,0,4.25,-2);
+    for(const zc of [-6.4,2]){box(2.2,.3,4.2,0,.55,zc);for(const dz of [-1.4,0,1.4])for(const x of [-1.2,1.2])wheel(.5,x,zc+dz)}
+  }else{
+    for(const zc of [-6.8,head?4:6.8]){box(2.2,.3,3.4,0,.55,zc);for(const dz of [-1.1,1.1])for(const x of [-1.2,1.2])wheel(.48,x,zc+dz)}
+    if(key==='鳴日')for(const zc of [-7.5,7.5])box(2.2,.3,3.6,0,4.3,zc);
+  }
+  if(isTail&&key==='鳴日'){ // 車尾端面與白色扶手
+    mats.push(mat({map:tex(tailTex()),alphaTest:.5}));
+    add(new THREE.PlaneGeometry(2*HW,H).rotateY(Math.PI).translate(0,H/2+.8,-10.03),4);
+    mats.push(mat({color:'#f2f3f4'}));
+    for(const x of [-1.38,-.6,.6,1.38]){const h=Math.abs(x)>1?1.35:2.3;add(new THREE.CylinderGeometry(.045,.045,h,8).translate(x,.95+h/2,-10.14),5)}
+  }
+  const pos=[],uv=[],geometry=new THREE.BufferGeometry();let start=0;
+  lists.forEach((l,m)=>{for(const v of l.pos)pos.push(v);for(const v of l.uv)uv.push(v);geometry.addGroup(start,l.pos.length/3,m);start+=l.pos.length/3});
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.computeVertexNormals();
+  if(isTail&&head)geometry.rotateY(Math.PI);
+  // 量出車燈應貼在哪裡（沿車身軸向打射線到端面）
+  const probe=new THREE.Mesh(geometry,mats.map(()=>new THREE.MeshBasicMaterial({side:THREE.DoubleSide}))),ray=new THREE.Raycaster();
+  probe.updateMatrixWorld(true);
+  const points=(dir,y,x)=>[-x,x].map(sx=>{ray.set(new THREE.Vector3(sx,y,dir*30),new THREE.Vector3(0,0,-dir));const h=ray.intersectObject(probe)[0];return h?[sx,y,h.point.z]:[sx,y,dir*10]});
+  const lampHead=kind==='head'||loco?(key==='鳴日'?points(1,4.05,.16):points(1,2.15,.72)):null;
+  const lampTail=isTail?(key==='鳴日'?points(-1,1.9,1.0):points(-1,2.15,.72)):null;
+  // 被建築擋住時用的半透明材質
+  const ghost=mats.map(m=>{const g=m.clone();g.transparent=true;g.opacity=.4;g.depthFunc=THREE.GreaterDepth;g.depthWrite=false;return g});
+  return {geometry,solid:mats,ghost,head:lampHead,tail:lampTail};
+}
+const cache={};
+return {
+  car(key,i,last){
+    if(!(key in NOSE))return null;
+    const kind=i===0?(key==='鳴日'?'loco':'head'):i===last?'tail':'mid';
+    return cache[key+kind]||(cache[key+kind]=build(key,kind));
+  }
+};
+})();
+</script>
+<script>
 /* 車型模型模組：10 款車型，每組 4 節；依 TDX 車種名稱切換 */
 window.TrainModels=(()=>{
 const K='#1c232c',W='#f3f4f6',R='#d4202e',O='#e8661c',Y='#f6c21c',B='#1f3f94',S='#b9bec4',G='#86c440',C='#f2e3c4',T='#ec7a4c';
@@ -1007,21 +1266,13 @@ const lights=(y,c=W)=>[[-1.1,y,.28,.2,c],[.82,y,.28,.2,c]].map(d=>(d.lamp=1,d));
 const locoSide=(h,z)=>h<.14?'#24272c':h>.85?'#555b63':inR(h,.57,.76)&&inR(z,L-2.2,L-1)?K:inR(h,.3,.6)&&inR(z,3,8)&&z%.6<.2?'#b94f12':O;
 const locoFace=[[-1.4,1.75,2.8,1.5,K],[-1.15,2.05,1.05,.9,'#6b8294'],[.1,2.05,1.05,.9,'#6b8294'],[-.3,1.35,.6,.22,W],...lights(1.05),[-1.45,0,2.9,.5,'#24272c']];
 const TRAINS={
- // EMU3000 新自強號：流線車頭，白色車身，黑色臉部框住中間玻璃，側面紅色帶。
- 'EMU3000':{note:'EMU3000 新自強號：流線車頭，白色車身，黑色臉部框住中間玻璃，側面紅色帶。',n:4.2,side:side(W,[[.27,.32,R]]),
-  lamp:(t,h,a)=>h>.97&&inR(t,.64,.75)&&inR(a,.34,.6),
-  nose:(t,h,a)=>{
-    if(h>.97&&inR(t,.04,.13)&&inR(a,.05,.25)) return '#fffbe0';
-    if(h>.97&&inR(t,.64,.75)&&inR(a,.34,.6)) return '#e8eef2';
-    if(h>.97&&inR(t,.2,.54)&&a<.55) return '#6b8294';
-    if(h>.86&&t<.78&&a<1-.4*Math.max(0,t-.45)) return K;
-    if(h>.55&&inR(t,.18,.55)) return K;
-    if(h>.97&&inR(t,.8,.92)&&a<.34) return K;
-    return null;}},
- // TEMU2000 普悠瑪號：流線車頭，紅白塗裝（側面大花紋未畫）。台鐵已公告將更換塗裝。
- '普悠瑪':{note:'TEMU2000 普悠瑪號：流線車頭，紅白塗裝（側面大花紋未畫）。台鐵已公告將更換塗裝。',n:3.8,side:side(W,[[.24,.36,R],[.12,.17,R]]),nose:(t,h,a)=>lamp(t,h,a)?K:windshield(t,h,a)&&a<.6?K:(h>.5&&t<.95)||(t>.6&&a<.45&&h>.2)?R:null},
- // TEMU1000 太魯閣號：流線車頭，白色車身配橘色帶。
- '太魯閣':{note:'TEMU1000 太魯閣號：流線車頭，白色車身配橘色帶。',n:3.6,side:side(W,[[.3,.39,O]]),nose:(t,h,a)=>lamp(t,h,a)?K:windshield(t,h,a)?K:inR(h,.3,.39)?O:null},
+ // 以下貼圖車型的外觀在 TexturedModels；n 供平面車尾判斷
+ 'EMU3000':{note:'EMU3000 新自強號',n:4.2},
+ '普悠瑪':{note:'TEMU2000 普悠瑪號',n:3.8},
+ '太魯閣':{note:'TEMU1000 太魯閣號',n:3.6},
+ '鳴日':{note:'鳴日號：E400 機車頭牽引黑橘客車',loco:true},
+ '山嵐':{note:'山嵐號'},
+ '海風':{note:'海風號'},
  // 莒光號：橘色平面車頭機車，車廂為橘色車身、米色窗帶、白線。
  // 【新增】loco:true = 機車頭牽引 4 節車廂
  '莒光':{loco:true,note:'莒光號：橘色平面車頭機車，車廂為橘色車身、米色窗帶、白線。',base:O,side:locoSide,face:locoFace,
@@ -1031,21 +1282,11 @@ const TRAINS={
  'PP自強':{loco:true,note:'PP 自強號：機車頭與莒光號相同，車廂為銀灰車身、橘色窗帶、紅色細線。',base:O,side:locoSide,face:locoFace,
    car:{base:S,side:(h,z)=>h>.93?'#8f969d':inR(h,.57,.76)&&z%1.5>.3&&inR(z,2,L-2)?K:inR(h,.5,.84)?O:inR(h,.36,.4)||inR(h,.25,.28)?R:S,
    face:[[-1.45,1.65,2.9,1.15,O],[-.7,.15,1.4,2.75,K],[-.45,.3,.9,2.4,S],[-.28,1.6,.56,.8,K],...lights(1.2,R)]}},
- // EMU900 區間車：流線車頭，黑色臉部，綠色帶。
- // 【修改】EMU900 車頭：黑色臉框住中間的駕駛玻璃，兩側保留銀白色（非全黑）
- 'EMU900':{base:S,n:2.6,side:side(S,[[.29,.39,G]]),
-  lamp:(t,h,a)=>h>.97&&inR(t,.64,.78)&&inR(a,.3,.55),
-  nose:(t,h,a)=>{
-    if(h>.97&&inR(t,.64,.78)&&inR(a,.3,.55)) return W;
-    if(h>.97&&inR(t,.2,.54)&&a<.55) return '#6b8294';
-    if(h>.86&&inR(t,.08,.9)&&a<.85-.35*Math.max(0,t-.5)) return K;
-    if(h>.6&&inR(t,.18,.55)) return K;
-    return t<.7&&inR(h,.29,.39)?G:null;}},
+ 'EMU900':{note:'EMU900 區間車',n:2.6},
  'EMU800':{note:'EMU800 區間車：流線車頭，藍色臉部、黃色弧線，側面黃藍帶。',base:S,n:3,side:side(S,[[.9,.94,Y],[.26,.31,Y],[.19,.24,B]]),nose:(t,h,a)=>{const e=.97-.58*t;return lamp(t,h,a)?W:windshield(t,h,a)?K:h>e?'#2f4d9c':h>e-.09||(t>.75&&inR(h,.22,.33))?Y:null}},
  // EMU700 區間車：平面車頭，藍框白臉、黃色下緣。
  'EMU700':{note:'EMU700 區間車：平面車頭，藍框白臉、黃色下緣。',base:B,side:side(S,[[.28,.32,O],[.17,.24,B]]),face:[[-1.15,.95,2.3,2.3,W],[-.95,1.75,1.9,.9,K],[[-1.05,1],[1.05,1],[.6,.45],[-.6,.45],Y],...lights(1.2,K)]},
- // EMU400 區間車：平面車頭，藍色臉部，中間有貫通門。
- 'EMU500':{note:'EMU400 區間車：平面車頭，藍色臉部，中間有貫通門。',base:B,side:side(S,[[.80,.87,B],[.26,.33,B]]),face:[[-1.2,1.65,.7,1.15,K],[.5,1.65,.7,1.15,K],...door(B),[-1.45,1.25,1,.12,W],[.45,1.25,1,.12,W],...lights(.85),...haz]},
+ 'EMU500':{note:'EMU500 區間車'},
  // DR3100 柴聯車：平面車頭，黃色臉部配橘紅斜紋。
  'DR3100':{note:'DR3100 柴聯車：平面車頭，黃色臉部配橘紅斜紋。',base:Y,side:side(S,[[.6,.64,Y],[.3,.39,T]]),face:[[-1.45,3.05,2.9,.3,T],[-1.2,1.55,.75,1.25,K],[.45,1.55,.75,1.25,K],...door(Y),[[-1.45,1.5],[-.45,.6],[-.45,1],[-1.45,1.9],T],[[1.45,1.5],[.45,.6],[.45,1],[1.45,1.9],T],...lights(.9,K),...haz]}
 };
@@ -1094,7 +1335,24 @@ function build(d,tail){
 // 平面(俯視)配色：車頭色、色帶、臉部色、車頭圓潤度、後方車廂色/色帶
 const FLAT={'EMU3000':[W,R,K,18],'普悠瑪':[W,R,R,18],'太魯閣':[W,O,K,16],'莒光':[O,C,K,5,O,C],'PP自強':[O,C,K,5,S,O],
  'EMU900':[S,G,K,14],'EMU800':[S,Y,'#2f4d9c',15],'EMU700':[S,O,B,5],'EMU500':[S,B,B,5],'DR3100':[S,T,Y,5]};
+// 區間車編組對照表（使用者PDF）：車次→車型
 const LOCAL_MODEL={"4509": "EMU500", "4507": "EMU500", "4540": "EMU500", "4542": "EMU500", "4553": "EMU500", "4503": "EMU500", "4133": "EMU500", "4146": "EMU500", "4528": "EMU500", "4543": "EMU500", "4556": "EMU500", "4504": "EMU500", "4534": "EMU500", "4547": "EMU500", "4548": "EMU500", "4031": "EMU500", "4040": "EMU500", "4517": "EMU500", "4550": "EMU500", "4508": "EMU500", "4519": "EMU500", "4512": "EMU500", "4552": "EMU500", "4521": "EMU500", "4247": "EMU500", "4516": "EMU500", "4537": "EMU500", "4558": "EMU500", "4513": "EMU500", "4122": "EMU500", "4206": "EMU500", "4117": "EMU500", "4124": "EMU500", "4207": "EMU500", "4187": "EMU500", "4194": "EMU500", "4213": "EMU500", "4222": "EMU500", "4239": "EMU500", "4243": "EMU500", "4118": "EMU500", "4129": "EMU500", "4142": "EMU500", "4184": "EMU500", "4227": "EMU500", "4228": "EMU500", "4514": "EMU500", "4015": "EMU500", "2007": "EMU900", "1006": "EMU900", "2033": "EMU900", "2016": "EMU900", "1161": "EMU900", "1202": "EMU900", "1231": "EMU900", "1048": "EMU900", "2005": "EMU900", "3029": "EMU900", "2008": "EMU900", "2042": "EMU900", "4209": "EMU900", "1124": "EMU900", "2173": "EMU900", "2234": "EMU900", "1283": "EMU900", "4152": "EMU900", "4135": "EMU900", "1170": "EMU900", "4218": "EMU900", "1227": "EMU900", "1107": "EMU900", "1158": "EMU900", "1183": "EMU900", "1254": "EMU900", "1271": "EMU900", "1122": "EMU900", "1147": "EMU900", "1198": "EMU900", "1221": "EMU900", "1265": "EMU900", "1134": "EMU900", "1157": "EMU900", "1208": "EMU900", "2253": "EMU900", "2134": "EMU900", "1278": "EMU900", "1129": "EMU900", "1174": "EMU900", "1191": "EMU900", "1232": "EMU900", "1257": "EMU900", "1138": "EMU900", "1188": "EMU900", "2233": "EMU900", "1242": "EMU900", "1267": "EMU900", "1128": "EMU900", "2294": "EMU900", "3143": "EMU900", "1201": "EMU900", "2154": "EMU900", "1137": "EMU900", "1025": "EMU900", "1036": "EMU900", "4107": "EMU500", "4178": "EMU500", "4191": "EMU500", "4111": "EMU500", "4162": "EMU500", "4193": "EMU500", "4102": "EMU500", "4248": "EMU500", "4240": "EMU500", "4244": "EMU500", "4177": "EMU500", "4182": "EMU500", "4197": "EMU500", "4128": "EMU500", "4137": "EMU500", "4188": "EMU500", "4211": "EMU500", "1276": "EMU500", "1295": "EMU500", "4112": "EMU500", "4127": "EMU500", "4156": "EMU500", "4173": "EMU500", "4216": "EMU500", "4241": "EMU500", "4236": "EMU900", "4215": "EMU900", "1008": "EMU900", "4030": "EMU900", "4033": "EMU900", "4042": "EMU900", "4043": "EMU900", "4234": "EMU900", "4003": "EMU900", "4225": "EMU900", "1154": "EMU900", "1171": "EMU900", "1212": "EMU900", "1237": "EMU900", "1288": "EMU900", "1117": "EMU900", "1168": "EMU900", "2213": "EMU900", "2274": "EMU900", "1136": "EMU900", "4017": "EMU900", "4148": "EMU700", "4224": "EMU700", "4114": "EMU700", "4161": "EMU700", "4023": "EMU700", "4044": "EMU700", "4235": "EMU700", "4171": "EMU700", "2237": "EMU700", "2270": "EMU700", "2269": "EMU700", "2120": "EMU700", "2535": "EMU700", "2552": "EMU700", "2550": "EMU700", "2553": "EMU700", "2564": "EMU700", "2502": "EMU700", "2511": "EMU700", "2522": "EMU700", "4232": "EMU800", "4113": "EMU800", "4172": "EMU800", "4183": "EMU800", "4252": "EMU800", "4103": "EMU800", "1160": "EMU700", "1226": "EMU700", "1287": "EMU700", "4138": "EMU700", "4151": "EMU700", "4229": "EMU700", "4238": "EMU700", "4253": "EMU700", "4106": "EMU700", "4123": "EMU700", "4198": "EMU700", "4221": "EMU700", "4208": "EMU700", "2123": "EMU700", "2184": "EMU700", "2223": "EMU700", "2128": "EMU700", "3177": "EMU700", "2257": "EMU700", "2144": "EMU700", "2203": "EMU700", "2264": "EMU700", "2143": "EMU700", "2204": "EMU700", "2263": "EMU700", "2124": "EMU700", "2163": "EMU700", "2224": "EMU700", "3228": "EMU700", "2183": "EMU800", "3231": "EMU800", "3010": "EMU800", "3035": "EMU800", "3001": "EMU800", "3018": "EMU800", "3021": "EMU800", "3006": "EMU800", "1038": "EMU800", "2013": "EMU800", "2244": "EMU800", "4046": "EMU700", "4013": "EMU700", "4032": "EMU700", "4037": "EMU700", "4006": "EMU700", "4035": "EMU700", "4008": "EMU700", "4038": "EMU700", "4048": "EMU700", "4007": "EMU700", "4026": "EMU700", "4041": "EMU700", "4144": "EMU700", "4119": "EMU700", "4019": "EMU700", "1702": "EMU600", "1701": "EMU600", "1706": "EMU600", "1705": "EMU600", "1712": "EMU600", "1711": "EMU600", "1716": "EMU600", "1715": "EMU600", "1722": "EMU600", "1721": "EMU600", "1726": "EMU600", "1725": "EMU600", "1732": "EMU600", "1731": "EMU600", "1736": "EMU600", "1735": "EMU600", "1742": "EMU600", "1741": "EMU600", "1746": "EMU600", "1745": "EMU600", "1752": "EMU600", "1751": "EMU600", "1756": "EMU600", "1755": "EMU600", "1762": "EMU600", "1761": "EMU600", "1766": "EMU600", "1765": "EMU600", "1772": "EMU600", "1771": "EMU600", "1776": "EMU600", "1775": "EMU600", "1782": "EMU600", "1781": "EMU600", "1786": "EMU600", "1785": "EMU600", "1704": "EMU600", "1703": "EMU600", "1708": "EMU600", "1707": "EMU600", "1714": "EMU600", "1713": "EMU600", "1718": "EMU600", "1717": "EMU600", "1724": "EMU600", "1723": "EMU600", "1728": "EMU600", "1727": "EMU600", "1734": "EMU600", "1733": "EMU600", "1738": "EMU600", "1737": "EMU600", "1744": "EMU600", "1743": "EMU600", "1748": "EMU600", "1747": "EMU600", "1754": "EMU600", "1753": "EMU600", "1758": "EMU600", "1757": "EMU600", "1764": "EMU600", "1763": "EMU600", "1768": "EMU600", "1767": "EMU600", "1774": "EMU600", "1773": "EMU600", "1778": "EMU600", "1777": "EMU600", "1784": "EMU600", "1783": "EMU600", "1788": "EMU600", "1787": "EMU600", "1790": "EMU600", "1789": "EMU600", "1792": "EMU600", "1791": "EMU600", "1794": "EMU600", "1793": "EMU600", "1796": "EMU600", "1795": "EMU600", "1798": "EMU600", "1797": "EMU600", "1120": "EMU900", "1141": "EMU900", "1182": "EMU900", "1180": "EMU900", "1207": "EMU900", "1258": "EMU900", "1281": "EMU900", "1132": "EMU900", "1151": "EMU900", "1192": "EMU900", "1217": "EMU900", "1268": "EMU900", "1123": "EMU900", "1194": "EMU900", "1211": "EMU900", "1252": "EMU900", "1140": "EMU900", "1181": "EMU900", "1222": "EMU900", "1247": "EMU900", "1298": "EMU900", "1106": "EMU900", "2153": "EMU900", "2214": "EMU900", "1263": "EMU900", "1105": "EMU900", "1148": "EMU900", "2193": "EMU900", "2254": "EMU900", "2133": "EMU900", "2194": "EMU900", "1241": "EMU900", "1282": "EMU900", "1110": "EMU900", "1139": "EMU900", "1135": "EMU900", "1004": "EMU900", "1239": "EMU900", "1274": "EMU900", "1121": "EMU900", "1162": "EMU900", "1187": "EMU900", "1238": "EMU900", "1261": "EMU900", "1280": "EMU900", "1127": "EMU900", "1178": "EMU900", "1203": "EMU900", "1214": "EMU700", "1235": "EMU700", "1272": "EMU700", "1131": "EMU700", "1172": "EMU700", "1197": "EMU700", "1248": "EMU700", "1273": "EMU700", "1112": "EMU700", "1143": "EMU700", "1108": "EMU700", "1234": "EMU700", "1251": "EMU700", "1152": "EMU700", "1177": "EMU900", "1228": "EMU900", "2273": "EMU900", "2275": "EMU900", "2114": "EMU900", "1163": "EMU900", "2174": "EMU900", "1223": "EMU900", "1262": "EMU900", "2113": "EMU900", "1109": "EMU900", "1142": "EMU900", "1167": "EMU900", "1218": "EMU900", "1289": "EMU900", "1243": "EMU900", "4154": "EMU900", "2037": "EMU900", "3005": "EMU900", "2046": "EMU900", "1104": "EMU900", "3028": "EMU900", "1007": "EMU900", "4022": "EMU900", "1166": "EMU900", "4131": "EMU900", "4027": "EMU900", "1130": "EMU900", "2600": "EMU500", "2609": "EMU500", "2524": "EMU500", "2527": "EMU500", "2542": "EMU500", "2547": "EMU500", "2558": "EMU500", "2503": "EMU500", "2514": "EMU500", "2521": "EMU500", "2540": "EMU500", "2539": "EMU500", "2554": "EMU500", "2561": "EMU500", "2504": "EMU500", "2517": "EMU500", "2532": "EMU500", "2533": "EMU500", "2548": "EMU500", "2557": "EMU500", "2603": "EMU500", "2604": "EMU500", "2613": "EMU500", "2610": "EMU500", "2619": "EMU500", "2622": "EMU500", "2631": "EMU500", "2632": "EMU500", "2501": "EMU500", "2512": "EMU500", "2513": "EMU500", "2528": "EMU500", "2531": "EMU500", "2544": "EMU500", "2551": "EMU500", "2116": "EMU500", "2101": "EMU500", "2518": "EMU500", "2523": "EMU500", "2538": "EMU500", "2543": "EMU500", "2534": "EMU500", "2541": "EMU500", "2562": "EMU500", "2507": "EMU500", "2032": "EMU800", "2019": "EMU800", "2634": "EMU800", "2236": "EMU800", "2023": "EMU800", "2072": "EMU800", "2601": "EMU800", "2115": "EMU800", "2146": "EMU800", "2606": "EMU800", "2615": "EMU800", "2612": "EMU800", "2621": "EMU800", "2021": "EMU800", "2246": "EMU800", "2027": "EMU800", "2004": "EMU800", "2166": "EMU800", "2159": "EMU800", "2190": "EMU800", "2614": "EMU800", "2623": "EMU800", "2624": "EMU800", "2633": "EMU800", "2602": "EMU800", "2611": "EMU800", "2608": "EMU800", "2617": "EMU800", "2618": "EMU800", "2627": "EMU800", "2628": "EMU800", "2607": "EMU800", "2191": "EMU800", "2226": "EMU800", "2131": "EMU800", "3191": "EMU800", "3238": "EMU800", "3167": "EMU800", "3218": "EMU800", "3297": "EMU800", "3116": "EMU800", "2267": "EMU800", "2122": "EMU800", "3291": "EMU800", "3118": "EMU800", "3197": "EMU800", "3258": "EMU800", "3131": "EMU800", "3172": "EMU800", "3201": "EMU800", "3250": "EMU800", "3335": "EMU800", "3342": "EMU800", "3148": "EMU800", "3146": "EMU800", "3227": "EMU800", "3268": "EMU800", "2003": "EMU800", "3151": "EMU800", "3202": "EMU800", "2103": "EMU800", "3211": "EMU800", "3252": "EMU800", "3161": "EMU800", "3241": "EMU800", "3282": "EMU800", "3117": "EMU800", "3162": "EMU800", "3221": "EMU800", "3272": "EMU800", "3137": "EMU800", "3178": "EMU800", "3257": "EMU800", "3128": "EMU800", "3207": "EMU800", "3212": "EMU800", "3248": "EMU800", "3157": "EMU800", "3208": "EMU800", "3287": "EMU800", "3122": "EMU800", "3141": "EMU800", "3198": "EMU800", "3277": "EMU800", "3303": "EMU800", "3310": "EMU800", "3311": "EMU800", "3320": "EMU800", "3071": "EMU800", "3334": "EMU800", "3081": "EMU800", "3348": "EMU800", "3003": "EMU800", "3038": "EMU800", "3305": "EMU800", "3058": "EMU800", "3063": "EMU800", "3328": "EMU800", "3331": "EMU800", "3340": "EMU800", "3138": "EMU800", "3217": "EMU800", "3262": "EMU800", "3147": "EMU800", "3192": "EMU800", "3023": "EMU800", "3278": "EMU800", "3168": "EMU800", "3247": "EMU800", "3294": "EMU800", "3158": "EMU800", "3237": "EMU800", "3111": "EMU800", "3292": "EMU800", "3127": "EMU800", "3121": "EMU800", "3188": "EMU800", "3267": "EMU800", "3132": "EMU800", "2243": "EMU800", "3709": "EMU500", "3708": "EMU500", "3721": "EMU500", "3724": "EMU500", "3731": "EMU500", "3734": "EMU500", "3743": "EMU500", "3746": "EMU500", "3753": "EMU500", "3756": "EMU500", "3761": "EMU500", "3762": "EMU500", "3767": "EMU500", "3772": "EMU500", "3775": "EMU500", "3778": "EMU500", "3783": "EMU500", "3786": "EMU500", "3701": "EMU500", "3802": "EMU500", "3711": "EMU500", "3714": "EMU500", "3717": "EMU500", "3722": "EMU500", "3727": "EMU500", "3732": "EMU500", "3737": "EMU500", "3742": "EMU500", "3751": "EMU500", "3754": "EMU500", "3863": "EMU500", "3766": "EMU500", "3773": "EMU500", "3776": "EMU500", "3706": "EMU500", "3715": "EMU500", "3718": "EMU500", "3723": "EMU500", "3726": "EMU500", "3735": "EMU500", "3738": "EMU500", "3745": "EMU500", "3748": "EMU500", "3757": "EMU500", "3764": "EMU500", "3861": "EMU500", "3760": "EMU500", "3771": "EMU500", "3774": "EMU500", "3781": "EMU500", "3782": "EMU500", "3705": "EMU500", "3704": "EMU500", "3713": "EMU500", "3716": "EMU500", "3725": "EMU500", "3728": "EMU500", "3733": "EMU500", "3736": "EMU500", "3741": "EMU500", "3744": "EMU500", "3747": "EMU500", "3752": "EMU500", "3755": "EMU500", "3758": "EMU500", "3765": "EMU500", "3768": "EMU500", "3777": "EMU500", "3784": "EMU500", "3703": "EMU500", "3702": "EMU500", "3707": "EMU500", "3712": "EMU500", "3171": "EMU500", "3232": "EMU500", "3261": "EMU500", "3152": "EMU500", "3142": "EMU500", "3181": "EMU500", "3242": "EMU500", "3271": "EMU500", "3301": "EMU500", "3054": "EMU500", "3145": "EMU500", "3180": "EMU500", "3165": "EMU500", "3222": "EMU500", "3251": "EMU500", "3455": "EMU500", "3316": "EMU500", "3323": "EMU500", "3456": "EMU500", "3329": "EMU500", "3338": "EMU500", "3140": "EMU500", "3053": "EMU500", "3064": "EMU500", "3061": "EMU500", "3074": "EMU500", "3073": "EMU500", "3082": "EMU500", "3087": "EMU500", "3052": "EMU500", "3051": "EMU500", "3062": "EMU500", "3057": "EMU500", "3072": "EMU500", "3067": "EMU500", "2138": "EMU500", "3032": "EMU500", "3031": "EMU500", "3288": "EMU500", "3187": "EMU500", "3078": "EMU500", "3229": "EMU500", "3266": "EMU500", "3281": "EMU500", "5899": "EMU500", "5898": "EMU500", "554": "EMU500", "602": "EMU500", "653": "EMU500", "501": "EMU500", "4706": "EMU500", "4707": "EMU500", "4714": "EMU500", "4807": "EMU500", "4814": "EMU500", "4715": "EMU500", "4722": "EMU500", "4815": "EMU500", "4822": "EMU500", "4823": "EMU500", "4828": "EMU500", "4831": "EMU500", "4836": "EMU500", "4737": "EMU500", "4744": "EMU500", "4704": "EMU500", "4705": "EMU500", "4712": "EMU500", "4813": "EMU500", "4818": "EMU500", "4821": "EMU500", "4826": "EMU500", "4827": "EMU500", "4834": "EMU500", "4735": "EMU500", "4742": "EMU500", "4703": "EMU500", "4708": "EMU500", "4811": "EMU500", "4816": "EMU500", "4817": "EMU500", "4824": "EMU500", "4825": "EMU500", "4832": "EMU500", "4733": "EMU500", "4738": "EMU500", "4741": "EMU500", "1842": "EMU500", "1843": "EMU500", "1802": "EMU500", "1803": "EMU500", "1807": "EMU500", "1806": "EMU500", "1812": "EMU500", "1813": "EMU500", "1816": "EMU500", "1819": "EMU500", "1822": "EMU500", "1823": "EMU500", "1826": "EMU500", "1831": "EMU500", "1844": "EMU500", "1811": "EMU500", "1814": "EMU500", "1817": "EMU500", "1801": "EMU500", "1804": "EMU500", "1805": "EMU500", "1808": "EMU500", "1834": "EMU500", "1835": "EMU500", "1838": "EMU500", "1841": "EMU500", "1820": "EMU500", "1821": "EMU500", "1824": "EMU500", "1825": "EMU500", "1828": "EMU500", "1833": "EMU500", "1836": "EMU500", "1837": "EMU500", "1848": "EMU500", "1847": "EMU500", "1846": "EMU500", "1845": "EMU500", "1827": "EMU500", "1832": "EMU500", "1815": "EMU500", "1818": "EMU500", "1839": "EMU500", "2704": "EMU500", "2705": "EMU500", "2706": "EMU500", "2711": "EMU500", "2712": "EMU500", "2715": "EMU500", "2716": "EMU500", "2721": "EMU500", "2722": "EMU500", "2725": "EMU500", "2726": "EMU500", "2702": "EMU500", "2703": "EMU500", "2707": "EMU500", "2708": "EMU500", "2713": "EMU500", "2714": "EMU500", "2717": "EMU500", "2718": "EMU500", "2723": "EMU500", "2724": "EMU500", "2727": "EMU500", "2728": "EMU500"};
+// 指定車次 → 專屬模型
+const SPECIAL_NO={
+  '鳴日':['6002','6038','6039','6014','6079','6077','6053','6098','6081','6083','6080','6085','6087','5802','5803','5806','5807'],
+  '海風':['6629','6630'],
+  '山嵐':['6676','6677']
+};
+// 依序判斷：指定車次 → TDX 車種/備註的列車名 → 認不出車型的專列用莒光號代替；回傳空字串代表照原規則
+function specialFor(name,no,note){
+  const num=String(no||'').replace(/^0+/,'');
+  for(const k in SPECIAL_NO)if(SPECIAL_NO[k].includes(num))return k;
+  const type=String(name||''),isSpecial=/專列|專車/.test(type+String(note||''));
+  const text=isSpecial?type+String(note||''):type;
+  for(const k in SPECIAL_NO)if(text.includes(k))return k;
+  if(isSpecial&&!/普悠瑪|太魯閣|柴聯|DMU|DR3|3000|推拉|PP|莒光|復興|自強|區間/i.test(type))return '莒光';
+  return '';
+}
 // TDX 車種名稱 → 模型。區間/區間快分不出 EMU 型號，預設 EMU900
 function keyFor(name){
   const n=String(name||'');
@@ -1165,6 +1423,37 @@ function geometry(key,i){
   g.computeVertexNormals();
   return g;
 }
+// 鳴日/山嵐/海風/EMU3000 的俯視圖
+function paintFlatSpecial(el,key,last){
+  const loco=!!TRAINS[key].loco,DIESEL={'山嵐':'#c9d63f','海風':'#7fd0c8'};
+  el.querySelectorAll('.flat-car').forEach((g,i)=>{
+    g.style.display=i<=last?'':'none';
+    const y=16+50*i,end=y+46,head=i===0,tail=i===last;
+    let h=head?`<path d="M15 0L27 14H20V18H10V14H3Z" fill="#2563eb" transform="translate(0 ${loco?8:0})"/>`:'';
+    if(key==='EMU3000'){
+      const d=head?`M4 ${end}V${y+22}C4 ${y+8} 9 ${y} 15 ${y}S26 ${y+8} 26 ${y+22}V${end}Z`
+        :tail?`M4 ${y}H26V${end-22}C26 ${end-8} 21 ${end} 15 ${end}S4 ${end-8} 4 ${end-22}Z`:`M4 ${y}H26V${end}H4Z`;
+      h+=`<path d="${d}" fill="#f4f5f5" stroke="#667" stroke-width="1"/>`;
+      if(head||tail){const Y=v=>head?y+v:end-v;
+        h+=`<path d="M15 ${Y(2)}C21 ${Y(5)} 23 ${Y(14)} 21 ${Y(26)}Q15 ${Y(30)} 9 ${Y(26)}C7 ${Y(14)} 9 ${Y(5)} 15 ${Y(2)}Z" fill="#4a5056"/><path d="M11 ${Y(12)}Q15 ${Y(9)} 19 ${Y(12)}L18 ${Y(18)}H12Z" fill="#232b31"/>`}
+      const a=head?y+32:tail?y+4:y+5;
+      ['#d4566a','#5cb3d9','#e8cc3a','#6d9a8c'].forEach((c,k)=>{h+=`<path d="M6 ${a+k*3}v3M24 ${a+(3-k)*3}v3" stroke="${c}" stroke-width="2.6"/>`});
+      h+=`<rect x="10" y="${head?y+33:tail?y+3:y+20}" width="10" height="10" rx="1" fill="#b9bec4"/>`;
+    }else if(key==='鳴日'&&head){
+      h+=`<rect x="4" y="${y+8}" width="22" height="${end-y-8}" rx="3" fill="#17181a" stroke="#667"/>`;
+      h+=`<path d="M4 ${y+11}Q4 ${y+8} 7 ${y+8}H23Q26 ${y+8} 26 ${y+11}V${y+14}Q15 ${y+19} 4 ${y+14}Z" fill="#e8561a"/>`;
+      h+=`<path d="M5 ${y+14}V${y+28}M25 ${y+14}V${y+28}" stroke="#e8561a" stroke-width="2"/><rect x="7" y="${y+17}" width="16" height="4" fill="#59666e"/><rect x="8" y="${y+24}" width="14" height="16" fill="#34373b"/>`;
+    }else if(key==='鳴日'){
+      h+=`<rect x="4" y="${y}" width="22" height="46" rx="3" fill="#232426" stroke="#667"/><path d="M5.5 ${y+3}V${end-3}M24.5 ${y+3}V${end-3}" stroke="#e8561a" stroke-width="2.4"/>`;
+      h+=`<rect x="8" y="${y+4}" width="14" height="10" fill="#55595e"/><rect x="8" y="${end-14}" width="14" height="10" fill="#55595e"/>`;
+    }else{
+      h+=`<rect x="4" y="${y}" width="22" height="46" rx="4" fill="${DIESEL[key]}" stroke="#667"/><rect x="8" y="${y+9}" width="14" height="28" rx="3" fill="#cdd3d6"/>`;
+      if(head)h+=`<rect x="8" y="${y+2}" width="14" height="4" rx="1" fill="#56636a"/>`;
+    }
+    if(tail)h+=`<circle cx="10" cy="${end-5}" r="2.2" fill="#ff1a1a"/><circle cx="20" cy="${end-5}" r="2.2" fill="#ff1a1a"/>`;
+    g.innerHTML=h;
+  });
+}
 // 平面列車：依車型重畫四節車廂（保留原群組，彎道 transform 不受影響）
 function paintFlat(el){
   const key=current();
@@ -1177,6 +1466,7 @@ function paintFlat(el){
     const extra=document.createElementNS('http://www.w3.org/2000/svg','g');
     extra.setAttribute('class','flat-car'); extra.setAttribute('data-cy','239'); svg.appendChild(extra);
   }
+  if(['EMU3000','鳴日','山嵐','海風'].includes(key)){paintFlatSpecial(el,key,last);return}
   const [body,stripe,face,k,cb,cs]=FLAT[key];
   el.querySelectorAll('.flat-car').forEach((g,i)=>{
     g.style.display=i<=last?'':'none';
@@ -1203,7 +1493,7 @@ function paintFlat(el){
 const flatEnd=key=>!!TRAINS[key].car||!TRAINS[key].n;
 return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
   keys:Object.keys(TRAINS),
-  setType:(name,no)=>{const m=no&&LOCAL_MODEL[String(no)];auto=m?(m==='EMU600'?'EMU500':m):keyFor(name)},
+  setType:(name,no,note)=>{const m=no&&LOCAL_MODEL[String(no)];auto=specialFor(name,no,note)||(m?(m==='EMU600'?'EMU500':m):keyFor(name))},
   setManual:v=>{manual=v;try{localStorage.setItem('trainModel',v)}catch(e){}},
   getManual:()=>manual};
 })();
@@ -1597,6 +1887,7 @@ if (!cars.length || !userMarker) return;
             return followDelayState.value;
         }
         // 跟車位置推算：時刻表+誤點判斷停靠/區間，runProfile加減速曲線
+        // 跟車位置推算：時刻表+誤點、加減速曲線、早到等月台
         function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
             const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
@@ -1643,6 +1934,7 @@ if (!cars.length || !userMarker) return;
             return { running:false, firstDep, lastArr, delay: tdxDelay };
         }
         // 開始跟車：查無/未行駛不能跟，行駛中鎖定跟推算座標
+        // 開始跟車：未行駛不能跟
         function startFollowTrain(no) {
             const t = traTimetables.find(x => String(x.trainNo).replace(/^0+/,'') === String(no).replace(/^0+/,''));
             if (!t) return '查無此車次（今日時刻表）';
@@ -1823,7 +2115,7 @@ if (!cars.length || !userMarker) return;
             if (followTrainNo && String(trainNo) !== String(followTrainNo)) return;
             // 依 TDX 車種名稱切換車輛模型
 const tt = trainNo ? traTimetables.find(t => String(t.trainNo) === String(trainNo)) : null;
-TrainModels.setType(tt ? tt.trainType : '', trainNo);
+TrainModels.setType(tt ? tt.trainType : '', trainNo, tt ? tt.note : '');
 const tagEl = document.getElementById('gmapTrainTag');
             if (!tagEl) return;
             const delayText = MapView.delayTagText(delayMin);
@@ -2615,6 +2907,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     return {
                         trainNo: String(info.TrainNo || ""),
                         trainType: trainTypeZh,
+                        note: typeof info.Note === 'string' ? info.Note : ((info.Note && info.Note.Zh_tw) || ''),
                         dir: info.Direction,
                         destName: destZh,
                         stops: parsedStops
@@ -2895,8 +3188,8 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     onAdd(map, gl) {
                         this.camera = new THREE.Camera();
                         this.scene = new THREE.Scene();
-                        this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.2));
-                        const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+                        this.hemi = new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.2); this.scene.add(this.hemi);
+                        const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
                         sun.position.set(50, 80, 30); this.scene.add(sun);
                         const white = new THREE.MeshStandardMaterial({color:0xf4f6f8, roughness:.35});
                         const dark = new THREE.MeshStandardMaterial({color:0x1f2937, roughness:.4});
@@ -2964,12 +3257,13 @@ this.train = train; this.scene.add(train);
                             g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
                         }), { blending: THREE.AdditiveBlending });
                         this.lamps = new THREE.Group();
+                        this.halos = [];
                         [-1, 1].forEach(k => {
                             const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 16), beamMat);
                             beam.rotation.order = 'YXZ'; beam.rotation.x = -Math.PI / 2; beam.rotation.y = Math.PI + k * .035;
                             beam.position.set(k * (.85 + Math.sin(.035) * 8), .3, 43.4 + 8); this.lamps.add(beam);
                             const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), haloMat);
-                            halo.position.set(k * .85, 2, 43.45); this.lamps.add(halo);
+                            halo.position.set(k * .85, 2, 43.45); this.lamps.add(halo); this.halos.push(halo);
                         });
                         train.add(this.lamps);
                         /* LAMP-END */
@@ -3012,9 +3306,12 @@ this.train = train; this.scene.add(train);
                                 this.glowShellMat.color.set(trainGlowColor); this.glowShellMat.opacity = trainGlowOpacity;
                             }
                         }
+                        const night = isNightNow();
+                        // 夜間壓暗車身，車窗燈光才看得出來
+                        this.hemi.intensity = night ? 0.55 : 1.2;
+                        this.sun.intensity = night ? 0.35 : 1.5;
                         if (this.headLight) {
                             // 【修改】頭燈跟隨日夜模式設定（自動／日間／夜間）
-                            const night = isNightNow();
                             this.headLight.intensity = night ? 6000 : 0;
                             if (this.lamps) this.lamps.visible = night;
                         }
@@ -3028,11 +3325,18 @@ if (this.modelKey !== key) {
     const mat = new THREE.MeshBasicMaterial({color:0xff1a1a, side:THREE.DoubleSide});
     this.tailLamps = new THREE.Group();
     this.tailLamps.add(new THREE.Mesh(geo, mat), new THREE.Mesh(geo, mat));
+    this.tailDisc = geo;
+    this.tailBall = new THREE.SphereGeometry(0.2, 14, 10);
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(32,32,0,32,32,32);
+    gr.addColorStop(0,'rgba(255,60,50,1)'); gr.addColorStop(1,'rgba(255,0,0,0)'); x.fillStyle = gr; x.fillRect(0,0,64,64);
+    const haloMat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c), transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide});
+    this.tailHalos = [0,1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.6), haloMat); this.tailLamps.children[0].parent.add(m); return m; });
   }
   {
     const end = TrainModels.lastIndex(key), flatEnd = TrainModels.flatEnd(key);
     this.carMeshes[end].parent.add(this.tailLamps);
-    this.tailLamps.children.forEach((lamp, n) => {
+    this.tailLamps.children.slice(0,2).forEach((lamp, n) => {
       lamp.position.set((n ? 1 : -1) * (flatEnd ? 0.85 : 0.42), flatEnd ? 2.0 : 1.75, -10.3);
     });
   }
@@ -3046,8 +3350,33 @@ if (this.modelKey !== key) {
     o.position.z = o.userData.baseZ - (isLoco ? 4.7 : 1.2);
   });
   
-  this.carMeshes.forEach((mesh, i) => { mesh.geometry.dispose(); mesh.geometry = i <= last ? TrainModels.geometry(key, i) : new THREE.BufferGeometry(); });
+  const parts = this.carMeshes.map((m, i) => i <= last ? window.TexturedModels.car(key, i, last) : null);
+  this.carMeshes.forEach((mesh, i) => {
+    const p = parts[i];
+    if (!mesh.userData.cached) mesh.geometry.dispose();
+    mesh.geometry = p ? p.geometry : (i <= last ? TrainModels.geometry(key, i) : new THREE.BufferGeometry());
+    mesh.userData.cached = !!p;
+    mesh.userData.solid = p ? p.solid : this.carMat;
+    mesh.userData.ghost = p ? p.ghost : this.ghostMat;
+    mesh.material = mesh.userData.solid;
+  });
+  // 尾燈：貼圖車型貼在實際車尾表面，其他車型維持原位置
+  const tailAt = parts[last] && parts[last].tail;
+  this.tailLamps.children.filter((o, n) => n < 2).forEach((lamp, n) => {
+    lamp.geometry = tailAt ? this.tailBall : this.tailDisc;
+    if (tailAt) lamp.position.set(tailAt[n][0], tailAt[n][1], tailAt[n][2]);
+    this.tailHalos[n].position.set(lamp.position.x, lamp.position.y, lamp.position.z - 0.25);
+  });
+  // 車頭燈光暈位置
+  const headAt = parts[0] && parts[0].head, shift = isLoco ? 4.7 : 1.2;
+  this.halos.forEach((h, n) => {
+    if (headAt) h.position.set(headAt[n][0], headAt[n][1], headAt[n][2] + 0.2 + 32 + shift);
+    else h.position.set((n ? 1 : -1) * 0.85, 2, 43.45);
+  });
 }
+// 夜間：車窗發光、尾燈加紅色光暈（尾燈本身日夜常亮）
+                        this.carMeshes.forEach(m => { if (Array.isArray(m.userData.solid)) m.userData.solid[0].emissiveIntensity = m.userData.ghost[0].emissiveIntensity = night ? 1 : 0; });
+                        this.tailHalos.forEach(h => { h.visible = night; });
 // 【修改】各節車沿軌道彎曲
                         const pos = followTrainNo && followTrainPos ? followTrainPos : { lat: currentLat, lng: currentLng };
                         bendTrain(this, pos.lat, pos.lng, heading);
@@ -3057,10 +3386,10 @@ if (this.modelKey !== key) {
 const glowOn = this.glowShell && this.glowShell.visible, lampOn = this.lamps && this.lamps.visible;
 if (this.glowShell) this.glowShell.visible = false;
 if (this.lamps) this.lamps.visible = false;
-this.carMeshes.forEach(m => { m.material = this.ghostMat; });
+this.carMeshes.forEach(m => { m.material = m.userData.ghost; });
 this.renderer.render(this.scene, this.camera);
 // 第二遍：沒被擋住的部分照常實心畫出
-this.carMeshes.forEach(m => { m.material = this.carMat; });
+this.carMeshes.forEach(m => { m.material = m.userData.solid; });
 if (this.glowShell) this.glowShell.visible = glowOn;
 if (this.lamps) this.lamps.visible = lampOn;
                         this.renderer.render(this.scene, this.camera);
@@ -4816,6 +5145,7 @@ if (this.lamps) this.lamps.visible = lampOn;
 
         // 行政區反向地理編碼：先Nominatim，區在suburb欄位
         // 【修改】原本註解夾在 async 與 function 中間，造成整支程式語法錯誤
+        // 行政區：先Nominatim，區在suburb
         async function fetchTaiwanRegion(lat, lng) { return fallbackNominatimGeocode(lat, lng);
             try {
                 const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=zh`;
