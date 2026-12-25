@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1225x 註解版
+列車即時偵測 v1225y 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1225x 註解版
+列車即時偵測 v1225y 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1225x 程式碼註解版
+<!-- 列車即時偵測 v1225y 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -586,6 +586,7 @@
             will-change: transform;
         }
         .sim-train svg {
+            overflow: visible; /* 【修改】彎道時車廂會偏出原本框線，不可裁掉 */
             display: block;
             position: absolute;
             left: 50%;
@@ -736,7 +737,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225x</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225y</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1264,6 +1265,42 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 r.rotation.y += Math.atan2(Math.sin(yaw - r.rotation.y), Math.cos(yaw - r.rotation.y)) * 0.25;
             });
             layer.glowParts.forEach(g => { g.visible = layer.glowShell.visible; });
+        }
+        // 【修改】平面列車沿軌道彎曲：算出四節車廂在 SVG 內的位置與角度
+        function bendFlatTrain(trainEl, heading, trainScale) {
+            const cars = trainEl.querySelectorAll('.flat-car');
+            if (!cars.length || !userMarker) return;
+            const at = userMarker.getLngLat();   // 列車目前顯示的位置
+            const zoom = map.getZoom();
+            // SVG 1 單位等於地面幾公尺（SVG 高 214 單位顯示成 120px，再乘上縮放倍率）
+            const mpp = 40075016.686 * Math.cos(at.lat * Math.PI / 180) / (512 * Math.pow(2, zoom));
+            const unitM = (120 / 214) * trainScale * mpp;
+            const MID = 107, BOGIE = 17;          // SVG 中心 y、轉向架距車廂中心（SVG 單位）
+            const offsets = [];
+            cars.forEach(car => {
+                const o = MID - Number(car.dataset.cy); // 正值=在列車中心前方
+                offsets.push((o + BOGIE) * unitM, (o - BOGIE) * unitM);
+            });
+            const pts = trainTrackOffsets(at.lat, at.lng, heading, offsets);
+            const sin = Math.sin(heading * Math.PI / 180), cos = Math.cos(heading * Math.PI / 180);
+            // 東/北公尺 → 以車頭方向為準的 右(r)/前(f)，單位換成 SVG
+            const toLocal = p => ({ r: (p.e * cos - p.n * sin) / unitM, f: (p.e * sin + p.n * cos) / unitM });
+            cars.forEach((car, i) => {
+                const cy = Number(car.dataset.cy);
+                let x = 15, y = cy, deg = 0;      // 預設：直線（沒有軌道資料時）
+                if (pts) {
+                    const a = toLocal(pts[2 * i]), b = toLocal(pts[2 * i + 1]);
+                    x = 15 + (a.r + b.r) / 2;
+                    y = MID - (a.f + b.f) / 2;
+                    deg = Math.atan2(a.r - b.r, a.f - b.f) * 180 / Math.PI;
+                }
+                // 慣性平滑：每幀只靠近目標一部分，避免瞬間跳動
+                const c = car._pose || (car._pose = { x: 15, y: cy, deg: 0 });
+                c.x += (x - c.x) * 0.25;
+                c.y += (y - c.y) * 0.25;
+                c.deg += ((((deg - c.deg) % 360) + 540) % 360 - 180) * 0.25;
+                car.setAttribute('transform', `translate(${c.x} ${c.y}) rotate(${c.deg}) translate(-15 ${-cy})`);
+            });
         }
         /* BEND-END */
         function alongTrackPos(a, b, frac) {
@@ -2561,24 +2598,36 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                         <div class="sim-train" id="simTrain" aria-hidden="true">
                             <svg class="train-flat" id="trainFlat" viewBox="0 0 30 214" xmlns="http://www.w3.org/2000/svg">
                                 <!-- 俯視列車四節（車頭朝上，車頭箭頭在最前方） -->
+                                <!-- 【修改】第1節車廂獨立成群組（data-cy=車廂中心 y），彎道時各自平移與旋轉 -->
+                                <g class="flat-car" data-cy="39">
                                 <path d="M15 0 L27 14 L20 14 L20 18 L10 18 L10 14 L3 14 Z" fill="#2563eb"/>
                                 <path d="M4 56 L4 24 Q4 16 15 16 Q26 16 26 24 L26 56 Q26 62 20 62 L10 62 Q4 62 4 56 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
                                 <path d="M7 23 L23 23 L21 28 L9 28 Z" fill="#2e3a47"/>
                                 <rect x="5.5" y="30" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="22.5" y="30" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="10" y="34" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                </g>
+                                <!-- 【修改】第2節車廂獨立成群組（data-cy=車廂中心 y），彎道時各自平移與旋轉 -->
+                                <g class="flat-car" data-cy="89">
                                 <path d="M4 106 L4 74 Q4 66 15 66 Q26 66 26 74 L26 106 Q26 112 20 112 L10 112 Q4 112 4 106 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
                                 <rect x="5.5" y="80" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="22.5" y="80" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="10" y="84" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                </g>
+                                <!-- 【修改】第3節車廂獨立成群組（data-cy=車廂中心 y），彎道時各自平移與旋轉 -->
+                                <g class="flat-car" data-cy="139">
                                 <path d="M4 156 L4 124 Q4 116 15 116 Q26 116 26 124 L26 156 Q26 162 20 162 L10 162 Q4 162 4 156 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
                                 <rect x="5.5" y="130" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="22.5" y="130" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="10" y="134" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                </g>
+                                <!-- 【修改】第4節車廂獨立成群組（data-cy=車廂中心 y），彎道時各自平移與旋轉 -->
+                                <g class="flat-car" data-cy="189">
                                 <path d="M4 206 L4 174 Q4 166 15 166 Q26 166 26 174 L26 206 Q26 212 20 212 L10 212 Q4 212 4 206 Z" fill="#dde3ea" stroke="#7c8da0" stroke-width="1"/>
                                 <rect x="5.5" y="180" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="22.5" y="180" width="2" height="26" fill="#5b7fa6"/>
                                 <rect x="10" y="184" width="10" height="12" rx="2" fill="#c3ccd6"/>
+                                </g>
                             </svg>
                         </div>
                         <div class="gmap-dot"></div>
@@ -4451,6 +4500,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 // 2.5D：列車沿自身長軸壓扁到與地圖傾斜一致的透視比例（pitch68 -> 約0.45）
                 const pitchSquash = is25D ? Math.max(0.42, Math.cos(currentPitch * Math.PI / 180) + 0.08) : 1;
                 trainEl.style.transform = `rotate(${screenAngle}deg) scale(${trainScale}, ${trainScale * pitchSquash})`;
+                if (!is25D) bendFlatTrain(trainEl, displayHeading, trainScale); // 【修改】平面模式套用彎道效果
             }
 
             requestAnimationFrame(renderLoop);
