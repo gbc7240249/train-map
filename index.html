@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1225l 註解版
+列車即時偵測 v1225m 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1225l 註解版
+列車即時偵測 v1225m 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1225l 程式碼註解版
+<!-- 列車即時偵測 v1225m 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -729,7 +729,7 @@
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225l</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225m</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4022,7 +4022,7 @@
             sheetTab = tab;
             document.querySelectorAll('.sheet-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
             sheetBody.innerHTML = tab === 'stations'
-                ? `<input id="stSearch" class="st-search" placeholder="搜尋車站名稱（手動選站）" value="${searchQ}"><div id="listBox"></div>`
+                ? `<input id="stSearch" class="st-search" placeholder="搜尋車站名稱或代號（例：樹林 / 1040）" value="${searchQ}"><div id="listBox"></div>`
                 : tab === 'trains'
                 ? `<div style="display:flex;gap:6px;position:sticky;top:0;background:#fff;padding:6px 0;z-index:5;"><input id="trainSearch" class="st-search" placeholder="輸入車次跟車（例：426）" value="${trainSearchQ}" style="flex:1;"><button type="button" id="trainSearchBtn" class="btn-api-toggle">跟車</button></div><div id="trainSearchMsg" class="row-m"></div><div id="listBox"></div>`
                 : '<div id="listBox"></div>';
@@ -4049,7 +4049,7 @@
             if (sheetTab === 'stations') {
                 let list = nearestSix;
                 if (searchQ) {
-                    list = traStations.filter(s => s.name.includes(searchQ)).slice(0, 20)
+                    list = traStations.filter(s => s.name.includes(searchQ) || String(s.id).includes(searchQ)).slice(0, 20)
                         .map(s => ({ ...s, dist: targetLat !== null ? getDistanceMeters(targetLat, targetLng, s.lat, s.lng) : null }));
                 }
                 if (!list.length) {
