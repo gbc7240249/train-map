@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226c 註解版
+列車即時偵測 v1226d 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226c 註解版
+列車即時偵測 v1226d 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226c 程式碼註解版
+<!-- 列車即時偵測 v1226d 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -732,12 +732,18 @@
 .switch.on::after{left:25px}
 body.immersive .header,body.immersive .control-panel,body.immersive .panel,body.immersive .sheet,body.immersive .map-btn-stack,body.immersive .locate-fab,body.immersive #followBanner{opacity:0!important;pointer-events:none!important;transition:opacity .3s}
 body.immersive .header,body.immersive .control-panel{display:none!important}
+        /* 【新增】車站／看板／附近列車三頁可上下捲動
+           原因：上面 #map-container * { touch-action: none } 連同底部面板的觸控捲動一起關掉了 */
+        #map-container .sheet-body, #map-container .sheet-body * { touch-action: pan-y; }
+        .sheet-body{flex:1 1 auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+        /* 【新增】手機瀏覽器網址列會遮住 100vh 的最下方，支援時改用實際可視高度 */
+        @supports (height: 100dvh) { body { height: 100dvh; } }
 </style>
 </head>
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226c</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226d</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1477,7 +1483,13 @@ return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
             const BOGIE = 7, U = 2.9; // 轉向架距車廂中心（模型單位）、模型單位換公尺
             const offsets = [];
             layer.rigs.forEach(r => offsets.push((r.userData.z + BOGIE) * U, (r.userData.z - BOGIE) * U));
-            const pts = trainTrackOffsets(lat, lng, heading, offsets);
+            // 【修改】3D 彎道柔化：每個轉向架取前後 18 公尺共三點平均，磨掉軌道折線的尖角
+            const SOFT = [-18, 0, 18]; // 覺得仍生硬可加大；太大會偏離軌道
+            const raw = trainTrackOffsets(lat, lng, heading, offsets.flatMap(o => SOFT.map(d => o + d)));
+            const pts = raw && offsets.map((_, k) => {
+                const p = raw.slice(k * SOFT.length, (k + 1) * SOFT.length);
+                return { e: p.reduce((t, q) => t + q.e, 0) / p.length, n: p.reduce((t, q) => t + q.n, 0) / p.length };
+            });
             const th = -(heading + 180) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
             const toModel = p => { const X = p.e / U, Z = -p.n / U; return { x: X * c - Z * s, z: X * s + Z * c }; };
             layer.rigs.forEach((r, i) => {
