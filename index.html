@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1225z 註解版
+列車即時偵測 v1226a 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1225z 註解版
+列車即時偵測 v1226a 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1225z 程式碼註解版
+<!-- 列車即時偵測 v1226a 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -737,7 +737,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1225z</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226a</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1433,27 +1433,10 @@ return {keyFor,geometry,paintFlat,current,
                     const a = toModel(pts[2 * i]), b = toModel(pts[2 * i + 1]);
                     x = (a.x + b.x) / 2; z = (a.z + b.z) / 2; yaw = Math.atan2(a.x - b.x, a.z - b.z);
                 }
-                // 慣性：越後面的車廂跟得越慢
-const follow = [0.25, 0.21, 0.17, 0.14][i];
-r.position.x += (x - r.position.x) * follow;
-r.position.z += (z - r.position.z) * follow;
-r.rotation.order = 'YXZ';
-r.rotation.y += Math.atan2(Math.sin(yaw - r.rotation.y), Math.cos(yaw - r.rotation.y)) * follow;
-});
-// 過彎側傾：依首尾車夾角與車速，用彈簧阻尼做出晃動回彈
-const now = performance.now();
-if (!layer._last) layer._last = { lat, lng, t: now, v: 0 };
-const last = layer._last, moved = Math.hypot((lat - last.lat) * 111320, (lng - last.lng) * 111320 * Math.cos(lat * Math.PI / 180));
-if (moved > 0.5) { last.v = Math.min(40, moved / Math.max(0.2, (now - last.t) / 1000)); Object.assign(last, { lat, lng, t: now }); }
-else if (now - last.t > 3000) last.v = 0;
-const bend = layer.rigs[0].rotation.y - layer.rigs[3].rotation.y;
-const turn = Math.atan2(Math.sin(bend), Math.cos(bend));
-// 傾斜式列車(普悠瑪/太魯閣)向彎內傾，其他車向外晃；方向相反時改這兩個數值的正負號
-const lean = /普悠瑪|太魯閣/.test(layer.modelKey) ? -0.5 : 0.3;
-const target = Math.max(-0.12, Math.min(0.12, turn * lean * Math.min(1, last.v / 25)));
-layer.rigs.forEach((r, i) => {
-  r._v = (r._v || 0) * 0.86 + (target - r.rotation.z) * (0.05 - i * 0.008);
-  r.rotation.z += r._v;
+                // 平滑過渡，避免換軌或定位飄動時瞬間跳動
+r.position.x += (x - r.position.x) * 0.25;
+r.position.z += (z - r.position.z) * 0.25;
+r.rotation.y += Math.atan2(Math.sin(yaw - r.rotation.y), Math.cos(yaw - r.rotation.y)) * 0.25;
 });
 layer.glowParts.forEach(g => { g.visible = layer.glowShell.visible; });
         }
@@ -1488,10 +1471,9 @@ if (!cars.length || !userMarker) return;
                 }
                 // 慣性平滑：每幀只靠近目標一部分，避免瞬間跳動
                 const c = car._pose || (car._pose = { x: 15, y: cy, deg: 0 });
-                const follow = [0.25, 0.21, 0.17, 0.14][i]; // 後車廂跟得較慢
-c.x += (x - c.x) * follow;
-                c.y += (y - c.y) * follow;
-                c.deg += ((((deg - c.deg) % 360) + 540) % 360 - 180) * follow;
+                c.x += (x - c.x) * 0.25;
+                c.y += (y - c.y) * 0.25;
+                c.deg += ((((deg - c.deg) % 360) + 540) % 360 - 180) * 0.25;
                 car.setAttribute('transform', `translate(${c.x} ${c.y}) rotate(${c.deg}) translate(-15 ${-cy})`);
             });
         }
