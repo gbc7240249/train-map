@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226f 註解版
+列車即時偵測 v1226g 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226f 註解版
+列車即時偵測 v1226g 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226f 程式碼註解版
+<!-- 列車即時偵測 v1226g 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226f</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226g</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -992,6 +992,9 @@ const H=3.4,HW=1.45,L=14;
 const inR=(v,a,b)=>v>=a&&v<=b;
 // 側面塗裝：h 為高度比例
 const side=(base,stripes,win='#26303b')=>(h,z)=>{
+  // 車門：三組雙開門，等比位置，門窗深色
+  const doors=[2.2,6.2,10.2];
+  for(const d of doors){ if(z>d&&z<d+1.3&&h>.18&&h<.82){ if(Math.abs(z-(d+.65))<.04) return '#6b7280'; if(h>.52&&h<.78&&Math.abs(z-(d+.65))>.12) return win; return '#aeb4ba'; } }
   for(const [a,b,c] of stripes) if(inR(h,a,b)) return c;
   if(inR(h,.56,.76)&&z%1.4>.25&&z<L-3.4) return win;
   return h>.93?'#c6ccd2':base;
