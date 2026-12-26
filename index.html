@@ -738,12 +738,142 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
         .sheet-body{flex:1 1 auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
         /* 【新增】手機瀏覽器網址列會遮住 100vh 的最下方，支援時改用實際可視高度 */
         @supports (height: 100dvh) { body { height: 100dvh; } }
+
+    .sf-player {
+      display: inline-flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 14px;
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: rgba(241, 245, 249, 0.94);
+      font-family: system-ui, sans-serif;
+      box-sizing: border-box;
+      max-width: 100%;
+      width: 340px;
+      opacity: 0.88;
+    }
+    .sf-player:hover {
+      opacity: 0.98;
+    }
+    .sf-controls {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      align-items: center;
+    }
+    .sf-row-genre {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+    .sf-dropdown {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 4px);
+      z-index: 40;
+      max-height: 220px;
+      overflow-y: auto;
+      border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      display: none;
+    }
+    .sf-dropdown.is-open {
+      display: block;
+    }
+    .sf-option {
+      padding: 8px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(248, 250, 252, 0.95);
+      cursor: pointer;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .sf-option:last-child {
+      border-bottom: 0;
+    }
+    .sf-option:hover, .sf-option.is-selected {
+      background: rgba(56, 189, 248, 0.28);
+    }
+    .sf-player select, .sf-player button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 34px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(30, 41, 59, 0.74);
+      color: rgba(248, 250, 252, 0.95);
+      font-weight: 500;
+      cursor: pointer;
+      box-sizing: border-box;
+    }
+    .sf-player select option {
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .sf-player select {
+      width: 100%;
+      padding: 0 10px;
+    }
+    .sf-player button {
+      width: 100%;
+      padding: 0;
+    }
+    .sf-player .play-toggle {
+      background: rgba(56, 189, 248, 0.45);
+      color: rgba(248, 250, 252, 0.96);
+      border: 1px solid rgba(125, 211, 252, 0.42);
+    }
+    .sf-player .close:hover { background: rgba(127, 29, 29, 0.82); border-color: rgba(239, 68, 68, 0.85); }
+    .sf-player svg { width: 16px; height: 16px; fill: currentColor; opacity: 0.96; }
+    .sf-player .meta {
+      position: relative;
+      overflow: hidden;
+      white-space: nowrap;
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(241, 245, 249, 0.92);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+      padding-top: 6px;
+      border-top: 1px solid rgba(148, 163, 184, 0.24);
+    }
+    .sf-marquee {
+      display: inline-flex;
+      align-items: center;
+      width: max-content;
+      will-change: transform;
+    }
+    .sf-marquee .sf-text {
+      flex: 0 0 auto;
+      padding-right: 36px;
+    }
+    .sf-marquee.is-scrolling {
+      animation: sfScroll var(--sf-dur, 10s) linear infinite;
+    }
+    .sf-player .meta:hover .sf-marquee.is-scrolling {
+      animation-play-state: paused;
+    }
+    @keyframes sfScroll {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(var(--sf-shift, -50%)); }
+    }
+  
+.sf-player{position:fixed;left:8px;bottom:190px;z-index:9998;transform:scale(.5);transform-origin:bottom left;display:none}
 </style>
 </head>
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227w</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227x</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -937,6 +1067,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 <button type="button" id="autoLocateBtn" class="switch" aria-label="開啟即偵測"></button>
             </div>
         </div>
+        <div class="api-panel"><div class="api-panel-title"><span>背景音樂（跟車模式）</span><button type="button" id="bgMusicBtn" class="switch on" aria-label="背景音樂"></button></div></div>
         <div class="api-panel"><div class="api-panel-title"><span>沉浸模式（跟車時隱藏介面）</span><button type="button" id="immersiveBtn" class="switch" aria-label="沉浸模式"></button></div></div>
         <!-- 到站警示設定（預設關閉） -->
         <div class="api-panel">
@@ -5584,5 +5715,538 @@ if (this.lamps) this.lamps.visible = lampOn;
             refresh();
         })();
     </script>
+
+  <div class="sf-player" id="sfPlayer">
+    <div class="sf-controls">
+      <button type="button" id="sfPrev" title="上一首" aria-label="上一首">
+        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+      </button>
+      <button type="button" id="sfToggle" class="play-toggle" title="播放" aria-label="播放">
+        <svg id="sfToggleIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button type="button" id="sfNext" title="下一首" aria-label="下一首">
+        <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+      </button>
+      <button type="button" id="sfShuffle" title="隨機換首" aria-label="隨機換首">
+        <svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+      </button>
+      <button type="button" id="sfClose" class="close" title="關閉" aria-label="關閉">
+        <svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7 4.3 4.3l6.3 6.3 6.3-6.3z"/></svg>
+      </button>
+    </div>
+    <div class="sf-row-genre">
+      <select id="sfGenre" aria-label="曲風分類池" style="display:none;"><option value="">全部(All)</option></select>
+      <button type="button" id="sfGenreBtn" aria-expanded="false" aria-haspopup="listbox" style="justify-content:space-between;padding:0 10px;font-size:13px;">
+        <span id="sfGenreLabel">全部(All)</span>
+        <span style="opacity:.8;margin-left:8px;">▾</span>
+      </button>
+      <div class="sf-dropdown" id="sfGenreMenu" role="listbox" aria-label="曲風分類清單"></div>
+    </div>
+    <div class="meta" id="sfMeta">
+      <div class="sf-marquee" id="sfMarquee">
+        <span class="sf-text" id="sfMetaText">就緒</span>
+      </div>
+    </div>
+    <audio id="sfAudio" preload="metadata" style="display:none;"></audio>
+  </div>
+
+  
+<script>
+    (() => {
+      const API = "https://soundfreely.com/api/v1";
+      const PAGE_SIZE = 24;
+      const GENRES = ["Lo-fi & Chill", "Ambient", "Piano", "Acoustic", "Jazz", "Electronic"];
+      const ZH = {
+        "corporate & inspiring": "企業&激勵",
+        "corporate": "企業配樂",
+        "inspiring": "激勵",
+        "driving": "公路",
+        "lo-fi & chill": "放鬆 & 輕快",
+        "lofi & chill": "放鬆 & 輕快",
+        "lo fi & chill": "放鬆 & 輕快",
+        "lo-fi": "低傳真",
+        "lofi": "低傳真",
+        "lo fi": "低傳真",
+        "chill": "放鬆",
+        "chillout": "放鬆",
+        "christmas": "聖誕",
+        "festive": "節慶",
+        "holiday": "節慶",
+        "warm": "溫暖",
+        "calm": "平靜",
+        "peaceful": "寧靜",
+        "relaxing": "放鬆",
+        "relaxed": "放鬆",
+        "gentle": "溫柔",
+        "soft": "柔和",
+        "confident": "自信",
+        "light": "輕快明亮",
+        "bright": "明亮",
+        "uplifting": "振奮人心",
+        "energetic": "活力",
+        "hopeful": "充滿希望",
+        "dreamy": "夢幻",
+        "romantic": "浪漫",
+        "emotional": "抒情",
+        "ambient": "氛圍音樂",
+        "atmosphere": "氛圍",
+        "electronic": "電子",
+        "edm": "電音舞曲",
+        "house": "浩室",
+        "techno": "高科技舞曲",
+        "trance": "迷幻舞曲",
+        "downtempo": "慢板電子",
+        "hip hop": "嘻哈",
+        "hip-hop": "嘻哈",
+        "rap": "饒舌",
+        "beat": "節拍",
+        "beats": "節拍",
+        "rock": "搖滾",
+        "indie": "獨立音樂",
+        "alternative": "另類音樂",
+        "pop": "流行",
+        "jazz": "爵士",
+        "classical": "古典",
+        "cinematic": "電影配樂",
+        "soundtrack": "原聲帶",
+        "epic": "史詩",
+        "orchestral": "管弦樂",
+        "acoustic": "不插電",
+        "folk": "民謠",
+        "country": "鄉村",
+        "blues": "藍調",
+        "soul": "靈魂樂",
+        "r&b": "節奏藍調",
+        "funk": "放克",
+        "groove": "律動",
+        "reggae": "雷鬼",
+        "latin": "拉丁",
+        "world": "世界音樂",
+        "metal": "金屬",
+        "punk": "龐克",
+        "synthwave": "合成器浪潮",
+        "retro": "復古",
+        "drum and bass": "鼓打貝斯",
+        "dnb": "鼓打貝斯",
+        "piano": "鋼琴",
+        "guitar": "吉他",
+        "strings": "弦樂",
+        "instrumental": "純音樂",
+        "meditation": "冥想",
+        "spa": "水療放鬆",
+        "nature": "自然",
+        "sleep": "助眠",
+        "focus": "專注",
+        "study": "讀書",
+        "work": "工作",
+        "workout": "健身",
+        "vlog": "Vlog 配樂",
+        "travel": "旅遊",
+        "summer": "夏日",
+        "upbeat": "輕快",
+        "positive": "正向",
+        "cheerful": "歡快",
+        "playful": "俏皮",
+        "fun": "有趣",
+        "dark": "黑暗",
+        "mysterious": "神秘",
+        "tense": "緊張",
+        "dramatic": "戲劇張力",
+        "happy": "愉快",
+        "sad": "憂傷",
+        "melancholic": "憂鬱",
+        "nostalgic": "懷舊",
+        "cozy": "愜意"
+      };
+
+      const box = document.getElementById("sfPlayer");
+      const sel = document.getElementById("sfGenre");
+      const genreBtn = document.getElementById("sfGenreBtn");
+      const genreLabel = document.getElementById("sfGenreLabel");
+      const genreMenu = document.getElementById("sfGenreMenu");
+      const audio = document.getElementById("sfAudio");
+      const metaBox = document.getElementById("sfMeta");
+      const marquee = document.getElementById("sfMarquee");
+      const metaText = document.getElementById("sfMetaText");
+      const toggleBtn = document.getElementById("sfToggle");
+      const toggleIcon = document.getElementById("sfToggleIcon");
+
+      let pool = [], seenKeys = new Set(), idx = -1;
+      let loadGen = 0, nextPage = 1, pagingMode = "page", hasMore = true, prefetching = false;
+
+      const PLAY_PATH = "M8 5v14l11-7z";
+      const PAUSE_PATH = "M6 5h4v14H6zm8 0h4v14h-4z";
+
+      const syncToggleIcon = () => {
+        const playing = !audio.paused && !audio.ended && Boolean(audio.src);
+        toggleIcon.innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
+        const label = playing ? "暫停" : "播放";
+        toggleBtn.title = label;
+        toggleBtn.setAttribute("aria-label", label);
+      };
+
+      let marqueeTimer = 0;
+      const measureAndStartMarquee = () => {
+        marquee.style.animation = "none";
+        marquee.classList.remove("is-scrolling");
+        marquee.style.removeProperty("--sf-shift");
+        marquee.style.removeProperty("--sf-dur");
+        marquee.querySelectorAll(".sf-clone").forEach(n => n.remove());
+
+        const boxW = metaBox.clientWidth;
+        const textW = Math.ceil(metaText.getBoundingClientRect().width || metaText.scrollWidth);
+        const alwaysScroll = idx >= 0;
+        if (!boxW || (!alwaysScroll && textW <= boxW + 2)) return;
+
+        const clone = metaText.cloneNode(true);
+        clone.classList.add("sf-clone");
+        clone.setAttribute("aria-hidden", "true");
+        marquee.appendChild(clone);
+
+        const shift = Math.ceil(marquee.getBoundingClientRect().width / 2) || Math.ceil(marquee.scrollWidth / 2);
+        if (shift <= 0) return;
+        const dur = Math.max(6, Math.round(shift / 42));
+        marquee.style.setProperty("--sf-shift", `${-shift}px`);
+        marquee.style.setProperty("--sf-dur", `${dur}s`);
+        marquee.style.animation = "";
+        void marquee.offsetWidth;
+        marquee.classList.add("is-scrolling");
+      };
+
+      const setMeta = text => {
+        metaText.textContent = text;
+        clearTimeout(marqueeTimer);
+        requestAnimationFrame(() => {
+          measureAndStartMarquee();
+          marqueeTimer = setTimeout(measureAndStartMarquee, 120);
+        });
+      };
+
+      const norm = s => String(s || "")
+        .replace(/&amp;/gi, "&")
+        .toLowerCase()
+        .replace(/[_-]+/g, " ")
+        .replace(/\s*&\s*/g, " & ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      const translateEng = eng => {
+        const key = norm(eng);
+        if (!key) return "";
+        if (ZH[key]) return ZH[key];
+        const noAmp = key.replace(/\s*&\s*/g, " ");
+        if (ZH[noAmp]) return ZH[noAmp];
+
+        if (/\s*&\s*|\//.test(key)) {
+          const parts = key.split(/\s*(?:&|\/)\s*/).map(p => p.trim()).filter(Boolean);
+          const zhParts = parts.map(p => ZH[p] || "").filter(Boolean);
+          if (zhParts.length === parts.length) return zhParts.join(" & ");
+        }
+        const words = key.split(/\s+/).filter(Boolean);
+        if (words.length > 1) {
+          const zhWords = words.map(w => ZH[w] || "");
+          if (zhWords.some(Boolean) && zhWords.every(Boolean)) return zhWords.join("");
+        }
+        return "";
+      };
+
+      const labelOf = (g, sep = "paren") => {
+        const clean = String(g || "").trim();
+        if (!clean) return "";
+        const m = clean.match(/^([^(]+)\(([^)]+)\)$/);
+        if (m) {
+          const zh = m[1].trim();
+          const eng = m[2].trim();
+          return sep === "space" ? `${zh} ${eng}` : `${zh}(${eng})`;
+        }
+        const zh = translateEng(clean);
+        if (!zh) return clean;
+        return sep === "space" ? `${zh} ${clean}` : `${zh}(${clean})`;
+      };
+
+      const styleOf = t => {
+        const rawList = [t?.genre, t?.category, t?.mood, t?.style];
+        for (const arrKey of ["genres", "tags"]) {
+          const val = t?.[arrKey];
+          if (Array.isArray(val) && val.length) rawList.push(val[0]);
+        }
+        for (const item of rawList) {
+          if (!item) continue;
+          const name = typeof item === "string" ? item : (item.name || item.slug || item.label || "");
+          if (name) return labelOf(name, "space");
+        }
+        return sel.value ? labelOf(sel.value, "space") : "";
+      };
+
+      const matchesGenre = (t, target) => {
+        const want = norm(target);
+        if (!want) return true;
+        const bag = [];
+        for (const k of ["genre", "category", "mood", "style"]) {
+          const v = t?.[k];
+          if (typeof v === "string") bag.push(v);
+          else if (v && typeof v === "object") bag.push(v.name, v.slug, v.label);
+        }
+        for (const arrKey of ["genres", "tags"]) {
+          const arr = t?.[arrKey];
+          if (Array.isArray(arr)) {
+            arr.forEach(x => {
+              if (typeof x === "string") bag.push(x);
+              else if (x && typeof x === "object") bag.push(x.name, x.slug, x.label);
+            });
+          }
+        }
+        const hay = bag.map(norm).filter(Boolean);
+        if (!hay.length) return false;
+        const tokens = want.split("&").map(s => s.trim()).filter(Boolean);
+        return hay.some(h => h === want || tokens.some(tok => h.includes(tok)));
+      };
+
+      const formatMeta = (t, fallback = "") => {
+        if (!t) return fallback;
+        const title = t.title || t.name || "未命名";
+        const artist = t.artist?.name || t.artist || "";
+        const style = styleOf(t);
+        const head = artist ? `${title} — ${artist}` : title;
+        return style ? `${head} (${style})` : head;
+      };
+
+      const findAudio = (o, out = new Set()) => {
+        if (!o || typeof o !== "object") return out;
+        for (const [k, v] of Object.entries(o)) {
+          if (typeof v === "string" && v.startsWith("http") &&
+              (/\.(mp3|ogg|wav|m4a|aac|m3u8)(\?|#|$)/i.test(v) ||
+               (/(stream|audio|preview|mp3|ogg|wav|m3u8|url|src)/i.test(k) && !/page|share|cover|image|artwork|thumb/i.test(k)))) {
+            out.add(v);
+          } else if (typeof v === "object") findAudio(v, out);
+        }
+        return out;
+      };
+
+      const randIdx = () => {
+        if (!pool.length) return -1;
+        if (pool.length === 1) return 0;
+        const r = Math.floor(Math.random() * pool.length);
+        return r === idx ? (r + 1) % pool.length : r;
+      };
+
+      async function loadGenres() {
+        const set = new Set(GENRES);
+        for (const ep of [`${API}/categories`, `${API}/tags`]) {
+          try {
+            const r = await fetch(ep);
+            if (!r.ok) continue;
+            const d = await r.json();
+            (Array.isArray(d) ? d : (d.categories || d.tags || d.data || d.results || [])).slice(0, 10)
+              .forEach(x => { const n = typeof x === "string" ? x : (x.name || x.slug || x.label); if (n) set.add(n); });
+          } catch (_) {}
+        }
+        const entries = [{ value: "", label: "全部(All)" }, ...[...set].slice(0, 20).map(g => ({ value: g, label: labelOf(g, "paren") }))];
+        sel.innerHTML = entries.map(e => `<option value="${e.value.replace(/"/g, "&quot;")}">${e.label}</option>`).join("");
+        genreMenu.innerHTML = entries.map(e =>
+          `<div class="sf-option${e.value === sel.value ? " is-selected" : ""}" role="option" data-value="${e.value.replace(/"/g, "&quot;")}">${e.label}</div>`
+        ).join("");
+        const current = entries.find(e => e.value === sel.value) || entries[0];
+        genreLabel.textContent = current.label;
+      }
+
+      const closeGenreMenu = () => {
+        genreMenu.classList.remove("is-open");
+        genreBtn.setAttribute("aria-expanded", "false");
+      };
+
+      genreBtn.onclick = e => {
+        e.stopPropagation();
+        const open = !genreMenu.classList.contains("is-open");
+        genreMenu.classList.toggle("is-open", open);
+        genreBtn.setAttribute("aria-expanded", String(open));
+      };
+
+      genreMenu.onclick = e => {
+        const opt = e.target.closest(".sf-option");
+        if (!opt) return;
+        const val = opt.getAttribute("data-value") || "";
+        sel.value = val;
+        genreLabel.textContent = opt.textContent;
+        genreMenu.querySelectorAll(".sf-option").forEach(el => el.classList.toggle("is-selected", el === opt));
+        closeGenreMenu();
+        loadPool();
+      };
+
+      document.addEventListener("click", e => {
+        if (!box.contains(e.target)) closeGenreMenu();
+      });
+
+      const trackKey = t => t?.id ?? t?.slug ?? `${t?.title || ""}|${t?.artist?.name || t?.artist || ""}`;
+
+      async function tryFetchPage(page, genre, mode = pagingMode) {
+        const pageParam = mode === "offset"
+          ? { offset: String((page - 1) * PAGE_SIZE) }
+          : { page: String(page) };
+        const attempts = [
+          ...(genre ? [{ limit: String(PAGE_SIZE), ...pageParam, tag: genre }, { limit: String(PAGE_SIZE), ...pageParam, q: genre }] : []),
+          { limit: String(PAGE_SIZE), ...pageParam }
+        ];
+        let lastErr = null;
+        for (const params of attempts) {
+          try {
+            const r = await fetch(`${API}/tracks?${new URLSearchParams(params)}`);
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const d = await r.json();
+            const items = Array.isArray(d) ? d : (d.tracks || d.data || d.results || []);
+            return { items, usedFallback: Boolean(genre && !params.tag && !params.q) };
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        throw lastErr || new Error("載入失敗");
+      }
+
+      function appendUnique(items, genre, usedFallback) {
+        let added = 0;
+        for (const t of items) {
+          const key = trackKey(t);
+          if (seenKeys.has(key)) continue;
+          seenKeys.add(key);
+          if (!genre || usedFallback || matchesGenre(t, genre)) {
+            pool.push(t);
+            added++;
+          }
+        }
+        return added;
+      }
+
+      async function prefetchMore(gen, genre, maxSteps = 6) {
+        if (prefetching || !hasMore) return;
+        prefetching = true;
+        try {
+          for (let step = 0; step < maxSteps; step++) {
+            if (gen !== loadGen || !hasMore) break;
+            let res = await tryFetchPage(nextPage, genre, pagingMode);
+            if (gen !== loadGen) break;
+
+            const allDuplicate = res.items.length > 0 && res.items.every(t => seenKeys.has(trackKey(t)));
+            if (allDuplicate && pagingMode === "page" && nextPage === 2) {
+              pagingMode = "offset";
+              res = await tryFetchPage(nextPage, genre, "offset");
+              if (gen !== loadGen) break;
+            }
+
+            if (!res.items.length) { hasMore = false; break; }
+            const added = appendUnique(res.items, genre, res.usedFallback);
+            nextPage++;
+            if (added > 0 && idx === -1) setMeta(`已載入 ${pool.length} 首(音樂來源：soundfreely)`);
+            if (res.items.length < PAGE_SIZE || (added === 0 && step >= 1)) { hasMore = false; break; }
+          }
+        } catch (_) {
+          hasMore = false;
+        } finally {
+          prefetching = false;
+        }
+      }
+
+      async function loadPool() {
+        const gen = ++loadGen;
+        const genre = sel.value.trim();
+        pool = [];
+        seenKeys = new Set();
+        idx = -1;
+        nextPage = 1;
+        pagingMode = "page";
+        hasMore = true;
+
+        try {
+          const { items, usedFallback } = await tryFetchPage(1, genre, "page");
+          if (gen !== loadGen) return;
+          appendUnique(items, genre, usedFallback);
+          nextPage = 2;
+          hasMore = items.length >= PAGE_SIZE;
+          setMeta(pool.length ? `已載入 ${pool.length} 首(音樂來源：soundfreely)` : "此分類無曲目");
+          if (hasMore) prefetchMore(gen, genre, 6);
+        } catch (e) {
+          if (gen !== loadGen) return;
+          setMeta(`載入失敗（${e.message}；file:// 請改用本機伺服器如 python -m http.server）`);
+        }
+      }
+
+      async function playTrackAt(nextIdx) {
+        if (!pool.length || nextIdx < 0) return;
+        idx = nextIdx;
+        const t = pool[idx];
+        const urls = [...findAudio(t)];
+        setMeta(formatMeta(t));
+        if (hasMore && pool.length - idx <= 5) prefetchMore(loadGen, sel.value.trim(), 4);
+        for (const src of urls) {
+          audio.pause();
+          audio.src = src;
+          audio.load();
+          try { await audio.play(); syncToggleIcon(); return; } catch (_) {}
+        }
+        syncToggleIcon();
+        setMeta(`無法串流：${formatMeta(t)}`);
+      }
+
+      async function playNextInPool() {
+        if (!pool.length) await loadPool();
+        if (!pool.length) return;
+        await playTrackAt((idx + 1) % pool.length);
+      }
+
+      async function playRandom() {
+        if (!pool.length) await loadPool();
+        if (!pool.length) return;
+        await playTrackAt(randIdx());
+      }
+
+      toggleBtn.onclick = async () => {
+        if (!audio.src) return playRandom();
+        if (audio.paused) {
+          try { await audio.play(); } catch (_) {}
+        } else {
+          audio.pause();
+        }
+        syncToggleIcon();
+      };
+
+      document.getElementById("sfNext").onclick = playNextInPool;
+      document.getElementById("sfShuffle").onclick = playRandom;
+      document.getElementById("sfPrev").onclick = () => {
+        if (!pool.length) return;
+        playTrackAt(idx <= 0 ? pool.length - 1 : idx - 1);
+      };
+
+      document.getElementById("sfClose").onclick = () => { if(window.__bgMusicOff)window.__bgMusicOff();
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        idx = -1;
+        syncToggleIcon();
+        setMeta("已關閉");
+        box.style.display = "none";
+      };
+
+      window.sfPlayerOpen = () => {
+        box.style.display = "inline-flex";
+        requestAnimationFrame(measureAndStartMarquee);
+        if (!pool.length) loadPool();
+      };
+
+      sel.onchange = loadPool;
+      audio.onended = playNextInPool;
+      audio.onplay = syncToggleIcon;
+      audio.onpause = syncToggleIcon;
+
+      loadGenres().then(loadPool);
+    })();
+  </script>
+<script>
+// 背景音樂：跟車預設開，X連通設定開關
+let bgMusicOn=localStorage.getItem('bg_music_on')!=='0';
+const bgMusicBtn=document.getElementById('bgMusicBtn');
+function applyBgMusic(){bgMusicBtn.classList.toggle('on',bgMusicOn);const el=document.getElementById('sfPlayer');if(el)el.style.display=(bgMusicOn&&typeof followTrainNo!=='undefined'&&followTrainNo)?'inline-flex':'none';if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}}
+window.__bgMusicOff=()=>{bgMusicOn=false;localStorage.setItem('bg_music_on','0');applyBgMusic();};
+bgMusicBtn.addEventListener('click',()=>{bgMusicOn=!bgMusicOn;localStorage.setItem('bg_music_on',bgMusicOn?'1':'0');applyBgMusic();});
+setInterval(applyBgMusic,1000);applyBgMusic();
+</script>
 </body>
 </html>
