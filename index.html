@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227k</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227o</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -896,6 +896,17 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                         <button type="button" class="style25d-btn" data-wxrain="manual">手動調整</button>
                     </div>
                     <div class="glow-row" id="wxAmountRow"><span style="font-size:0.8rem;color:#64748b;">雨量</span><input type="range" id="wxAmount" min="0" max="100" style="flex:1;"><span id="wxAmountVal" style="font-size:0.8rem;color:#64748b;"></span></div>
+                    <details style="margin:10px 0 0"><summary style="font-size:0.8rem;font-weight:700;cursor:pointer;margin-bottom:6px">氣象署授權碼</summary>
+                    <div style="display:flex;gap:6px;">
+                        <input type="password" id="cwaKey" class="api-input" placeholder="CWA-XXXXXXXX" autocomplete="off" style="flex:1;min-width:0;" />
+                        <button type="button" id="cwaShowBtn" class="btn-api-toggle" aria-label="顯示或隱藏">顯示</button>
+                        <button type="button" id="cwaCopyBtn" class="btn-api-toggle">複製</button>
+                    </div>
+                    <div class="api-btn-row">
+                        <button type="button" id="cwaSaveBtn" class="btn-save-api">套用</button>
+                        <button type="button" id="cwaEditBtn" class="btn-save-api" style="display:none;background:#2563eb;">修改</button>
+                    </div>
+                    </details>
                     <div id="wxStatus" style="font-size:0.8rem;color:#64748b;margin-top:8px"></div>
                     <div style="font-size:0.75rem;margin-top:4px"><a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#64748b">Weather data by Open-Meteo.com</a></div>
                 </div>
@@ -5395,24 +5406,100 @@ if (this.lamps) this.lamps.visible = lampOn;
                 veil.style.opacity = (1 - (1 - v)*(1 - rainDim)).toFixed(3);
             }
 
-            async function fetchRain() {
-                if (!(on && rainOn && mode === 'auto') || busy || document.hidden) return;
-                const p = here(), now = Date.now();
-                // 10 分鐘或移動約 5 公里才重抓；失敗後 1 分鐘再試
+            // 氣象署雨量站為主，失敗或沒有授權碼時改用 Open-Meteo
+            // 授權碼以混淆形式保存（只防隨手翻看，不是加密）
+            const salt = 'tra-weather';
+            const xor = t => Array.from(t, (c, i) => String.fromCharCode(c.charCodeAt(0) ^ salt.charCodeAt(i % salt.length))).join('');
+            const hideKey = k => btoa(xor(k)).split('').reverse().join('');
+            const showKey = h => { try { return xor(atob(h.split('').reverse().join(''))); } catch (e) { return ''; } };
+            const oldKey = localStorage.getItem('cwa_key'); // 舊版明碼改存混淆版
+            if (oldKey !== null) { if (oldKey) localStorage.setItem('cwa_key_x', hideKey(oldKey)); localStorage.removeItem('cwa_key'); }
+            let cwaKey = showKey(localStorage.getItem('cwa_key_x') || '==AUdJDGnMzRHRVUANFSP9xVLl1RmgFQMVVMoN1XHNkVtQkInUDAgUyN');
+            let cwaStations = [], cwaAt = 0, cwaTry = 0;
+            const levelOf = mm15 => mm15 > 0 ? Math.min(100, Math.round(8 + mm15*12)) : 0;
+            const show = (mm15, text) => { autoLevel = levelOf(mm15); $('wxStatus').textContent = text; };
+
+            async function loadCwa() {
+                const now = Date.now();
+                if (!cwaKey || now - cwaTry < 60000 || (cwaAt && now - cwaAt < 600000)) return;
+                cwaTry = now;
+                try {
+                    const res = await fetch('https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0002-001?format=JSON&Authorization=' + encodeURIComponent(cwaKey));
+                    if (!res.ok) throw new Error(res.status);
+                    cwaStations = (await res.json()).records.Station.map(st => {
+                        const c = st.GeoInfo.Coordinates.find(x => x.CoordinateName === 'WGS84') || st.GeoInfo.Coordinates[0];
+                        const v = st.RainfallElement.Past10Min.Precipitation;
+                        return { name: st.StationName, lat: +c.StationLatitude, lng: +c.StationLongitude,
+                            mm: v === 'T' ? 0 : parseFloat(v), time: Date.parse(st.ObsTime.DateTime) };
+                    });
+                    cwaAt = now;
+                } catch (e) { cwaStations = []; cwaAt = 0; }
+            }
+            function nearestStation(p) { // 20 公里內、40 分鐘內有效資料的最近測站
+                let best = null, bd = 20000;
+                for (const st of cwaStations) {
+                    if (!(st.mm >= 0) || Date.now() - st.time > 2400000) continue;
+                    const d = getDistanceMeters(p.lat, p.lng, st.lat, st.lng);
+                    if (d < bd) { best = st; bd = d; }
+                }
+                return best && { ...best, km: bd/1000 };
+            }
+            async function openMeteo(p) {
+                const now = Date.now();
                 if (lastFetch && now - lastFetch.t < 60000) return;
-                if (lastFetch && lastFetch.ok && now - lastFetch.t < 600000 && getDistanceMeters(lastFetch.lat, lastFetch.lng, p.lat, p.lng) < 5000) return;
-                busy = true; lastFetch = { t: now, lat: p.lat, lng: p.lng, ok: false };
+                if (lastFetch && lastFetch.ok && now - lastFetch.t < 600000 && getDistanceMeters(lastFetch.lat, lastFetch.lng, p.lat, p.lng) < 5000) {
+                    show(lastFetch.mm, lastFetch.text); return;
+                }
+                lastFetch = { t: now, lat: p.lat, lng: p.lng, ok: false };
                 try {
                     const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude='+p.lat.toFixed(3)+'&longitude='+p.lng.toFixed(3)+'&current=precipitation');
                     if (!res.ok) throw new Error(res.status);
                     const mm = (await res.json()).current.precipitation;
                     if (typeof mm !== 'number') throw new Error('no data');
-                    lastFetch.ok = true;
-                    autoLevel = mm > 0 ? Math.min(100, Math.round(8 + mm*12)) : 0;
-                    $('wxStatus').textContent = mm > 0 ? '目前位置降雨 '+mm+' mm（近 15 分鐘，模型資料）' : '目前位置沒有降雨（模型資料）';
-                } catch (e) { $('wxStatus').textContent = '氣象資料讀取失敗，稍後重試'; }
-                busy = false; paint(); run();
+                    Object.assign(lastFetch, { ok: true, mm, text: 'Open-Meteo（備用，模型資料）：' + (mm > 0 ? '近 15 分鐘 '+mm+' mm' : '沒有降雨') });
+                    show(mm, lastFetch.text);
+                } catch (e) { show(0, '氣象資料讀取失敗，稍後重試'); }
             }
+            async function fetchRain() {
+                if (!(on && rainOn && mode === 'auto') || busy || document.hidden) return;
+                busy = true;
+                try {
+                    await loadCwa();
+                    const p = here(), st = nearestStation(p);
+                    if (st) {
+                        const t = new Date(st.time).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+                        show(st.mm*1.5, '氣象署 '+st.name+'站（'+st.km.toFixed(1)+' 公里）'+t+'：近 10 分鐘 '+st.mm+' mm');
+                    } else await openMeteo(p);
+                } finally { busy = false; paint(); run(); }
+            }
+
+            // 授權碼上鎖
+            const keyInput = $('cwaKey');
+            const lockKey = locked => { if (locked) keyInput.value = cwaKey ? hideKey(cwaKey) : ''; keyInput.disabled = locked; $('cwaSaveBtn').disabled = locked; $('cwaEditBtn').style.display = locked ? '' : 'none'; };
+            lockKey(!!cwaKey);
+            const ask = document.createElement('div');
+            ask.style.cssText = 'display:none;position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:24px';
+            ask.innerHTML = '<div role="dialog" aria-modal="true" style="background:#fff;color:#0f172a;border-radius:14px;padding:20px;max-width:320px;width:100%">'
+                + '<div style="font-size:0.95rem;line-height:1.6">修改授權碼，可能會導致天氣偵測失效，是否繼續修改？<br>(也可至<a href="https://opendata.cwa.gov.tw/" target="_blank" rel="noopener">中央氣象署</a>申請)</div>'
+                + '<div style="display:flex;gap:8px;margin-top:16px"><button type="button" class="style25d-btn" data-ask="no" style="flex:1">取消</button>'
+                + '<button type="button" class="style25d-btn selected" data-ask="yes" style="flex:1">確認</button></div></div>';
+            document.body.appendChild(ask);
+            ask.addEventListener('click', e => {
+                const a = e.target === ask ? 'no' : e.target.dataset.ask;
+                if (!a) return;
+                ask.style.display = 'none';
+                if (a === 'yes') { lockKey(false); keyInput.value = ''; keyInput.focus(); }
+            });
+            $('cwaEditBtn').addEventListener('click', () => { ask.style.display = 'flex'; });
+            $('cwaShowBtn').addEventListener('click', () => { const hide = keyInput.type === 'text'; keyInput.type = hide ? 'password' : 'text'; $('cwaShowBtn').textContent = hide ? '顯示' : '隱藏'; });
+            $('cwaCopyBtn').addEventListener('click', e => copyText(keyInput.disabled ? cwaKey : (keyInput.value.trim() || cwaKey), e.currentTarget));
+            $('cwaSaveBtn').addEventListener('click', () => {
+                const typed = keyInput.value.trim();
+                if (!typed) { lockKey(!!cwaKey); return; } // 沒貼新的就沿用原本的
+                cwaKey = typed; localStorage.setItem('cwa_key_x', hideKey(cwaKey));
+                cwaStations = []; cwaAt = 0; cwaTry = 0; lastFetch = null; autoLevel = 0;
+                $('wxStatus').textContent = '讀取中…'; lockKey(!!cwaKey); fetchRain();
+            });
 
             // 雨絲動畫：約 30 fps，下雨就自動播放
             const drops = Array.from({ length: 260 }, () => [Math.random(), Math.random(), 0.6 + Math.random()*0.7]);
