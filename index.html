@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228i</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228j</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -6268,12 +6268,28 @@ function bgTick(){
   if(bgWant&&!document.hidden&&!(sp&&sp.style.display!=='none')&&a&&t){bgWant=false;if(a.paused)t.click();}
 }
 const bgAudio=document.getElementById('sfAudio');
-// 切出 App 暫停，切回續播（原本手動暫停的不播）
+// 切出 App 暫停，切回續播。只記「使用者有沒有按暫停」，因為系統可能比網頁先把音樂停掉
+let bgUserPaused=false,bgCheck=null;
+document.getElementById('sfToggle').addEventListener('click',()=>{if(!bgAudio.paused)bgUserPaused=true;},true);
+bgAudio.addEventListener('play',()=>{if(document.hidden){bgAudio.pause();return;}bgUserPaused=false;});
+const bgCanResume=()=>!document.hidden&&bgMusicOn&&!bgUserPaused&&!!followTrainNo&&!!bgAudio.getAttribute('src');
+function bgResumePlay(){
+  if(!bgResume||!bgCanResume())return;
+  bgResume=false;
+  const at=bgAudio.currentTime;
+  bgAudio.play().catch(()=>{});
+  clearTimeout(bgCheck);
+  bgCheck=setTimeout(()=>{ // 1.5 秒後進度沒前進：串流已斷，重新載入接回原位置
+    if(!bgCanResume()||bgAudio.currentTime>at+0.3)return;
+    bgAudio.addEventListener('loadedmetadata',()=>{try{bgAudio.currentTime=at;}catch(e){}},{once:true});
+    bgAudio.load();bgAudio.play().catch(()=>{});
+  },1500);
+}
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){if(!bgAudio.paused){bgResume=true;bgAudio.pause();}}
-  else if(bgResume){bgResume=false;if(bgMusicOn&&followTrainNo)bgAudio.play().catch(()=>{});}
+  if(document.hidden){bgResume=true;clearTimeout(bgCheck);bgAudio.pause();}
+  else bgResumePlay();
 });
-bgAudio.addEventListener('play',()=>{if(document.hidden){bgResume=true;bgAudio.pause();}}); // 載入中途切出去
+window.addEventListener('focus',bgResumePlay);window.addEventListener('pageshow',bgResumePlay);
 setInterval(bgTick,500);applyBgMusic();applyVol();
 </script>
 </body>
