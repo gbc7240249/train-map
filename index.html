@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1226t 註解版
+列車即時偵測 v1226u 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1226t 註解版
+列車即時偵測 v1226u 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1226t 程式碼註解版
+<!-- 列車即時偵測 v1226u 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226t-收合</span></h1>
+        <h1>TDX 即時車次辨識 <span style="font-size:0.65rem;color:#94a3b8;font-weight:400;">v1226u-收合</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2038,7 +2038,7 @@ if (!cars.length || !userMarker) return;
             followTrainNo = t.trainNo; followTrainPos = pos; loadTrackShapes();
             isAutoFollow = true; updateFollowButtonUI(); applyZoomLock();
             followAnimUntil = Date.now() + 950; window.__lastMark = null;
-            if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17:15, pitch:is25D?68:0, duration:900 });
+            if (map) map.easeTo({ center:[pos.lng,pos.lat], zoom:is25D?17.5:15, pitch:is25D?68:0, duration:900 });
             updateFollowBanner();
             // 跟車成功：收起上方控制面板
             if (controlPanelEl && !controlPanelEl.classList.contains('collapsed')) { controlPanelEl.classList.add('collapsed'); topCollapseBtn.textContent = '展開 ▼'; }
@@ -2448,7 +2448,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
             if (map) {
                 viewSettling = true;
                 map.setMinZoom(3); map.setMaxZoom(19);
-                map.easeTo({ zoom: is25D ? 17 : 15, duration: 650 });
+                map.easeTo({ zoom: is25D ? 17.5 : 15, duration: 650 });
                 setTimeout(applyZoomLock, 750);
             }
         });
@@ -2724,7 +2724,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     currentBearing = is25D ? desiredMapBearing() : flatDesiredBearing();
                     map.easeTo({
                         center: [currentLng, currentLat],
-                        zoom: is25D ? 17 : 15,
+                        zoom: is25D ? 17.5 : 15,
                         pitch: currentPitch,
                         bearing: currentBearing,
                         padding: { top: 0, bottom: 0, left: 0, right: 0 },
@@ -3137,7 +3137,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     // 向量底圖（OpenFreeMap Liberty，OSM 資料、免費免金鑰，內建 3D 建築擠出）
                     style: isNightNow() ? 'https://tiles.openfreemap.org/styles/fiord' : 'https://tiles.openfreemap.org/styles/liberty',
                     center: [lng, lat],
-                    zoom: is25D ? 17 : 15, // 重開 2.5D 視距跟左右側一樣
+                    zoom: is25D ? 17.5 : 15, // 重開 2.5D 視距跟左右側一樣
                     pitch: currentPitch,
                     bearing: currentBearing,
                     maxPitch: 75,
