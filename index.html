@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228j</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228k</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -6202,15 +6202,31 @@ if (this.lamps) this.lamps.visible = lampOn;
         await playTrackAt(randIdx());
       }
 
-      toggleBtn.onclick = async () => {
-        if (!audio.src) return playRandom();
-        if (audio.paused) {
-          try { await audio.play(); } catch (_) {}
-        } else {
-          audio.pause();
-        }
-        syncToggleIcon();
-      };
+      // 記住目前曲目與播放位置，切出 App（甚至頁面重載）後接回同一首
+let keep = null, keepSaved = 0, retried = '';
+try { keep = JSON.parse(localStorage.getItem('bg_keep') || 'null'); } catch (_) {}
+const saveKeep = () => { try { keep ? localStorage.setItem('bg_keep', JSON.stringify(keep)) : localStorage.removeItem('bg_keep'); } catch (_) {} };
+audio.addEventListener('timeupdate', () => {
+if (audio.currentTime < 1) return;
+keep = { src: audio.getAttribute('src'), t: audio.currentTime };
+if (Date.now() - keepSaved > 3000) { keepSaved = Date.now(); saveKeep(); }
+});
+window.__sfRestore = async () => {
+if (!keep || !keep.src) return false;
+const at = keep.t;
+audio.src = keep.src;
+audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = at; } catch (_) {} }, { once: true });
+audio.load();
+try { await audio.play(); } catch (_) { if (audio.error) { keep = null; saveKeep(); return false; } }
+syncToggleIcon();
+return true;
+};
+toggleBtn.onclick = async () => {
+if (!audio.paused) { audio.pause(); saveKeep(); syncToggleIcon(); return; }
+if (await window.__sfRestore()) return;
+if (audio.getAttribute('src')) { try { await audio.play(); } catch (_) {} syncToggleIcon(); return; }
+return playRandom();
+};
 
       document.getElementById("sfNext").onclick = playNextInPool;
       document.getElementById("sfShuffle").onclick = playRandom;
@@ -6219,7 +6235,7 @@ if (this.lamps) this.lamps.visible = lampOn;
         playTrackAt(idx <= 0 ? pool.length - 1 : idx - 1);
       };
 
-      document.getElementById("sfClose").onclick = () => { if(window.__bgMusicOff)window.__bgMusicOff();
+      document.getElementById("sfClose").onclick = () => { keep = null; saveKeep(); if(window.__bgMusicOff)window.__bgMusicOff();
         audio.pause();
         audio.removeAttribute("src");
         audio.load();
@@ -6236,7 +6252,11 @@ if (this.lamps) this.lamps.visible = lampOn;
       };
 
       sel.onchange = loadPool;
-      audio.onended = playNextInPool;
+      audio.onended = () => { // 串流中斷造成的假結束：先接回同一首一次
+const d = audio.duration, src = audio.getAttribute('src');
+if (isFinite(d) && keep && keep.src === src && keep.t < d - 5 && retried !== src) { retried = src; window.__sfRestore(); return; }
+keep = null; playNextInPool();
+};
       audio.onplay = syncToggleIcon;
       audio.onpause = syncToggleIcon;
 
@@ -6272,21 +6292,17 @@ const bgAudio=document.getElementById('sfAudio');
 let bgUserPaused=false,bgCheck=null;
 document.getElementById('sfToggle').addEventListener('click',()=>{if(!bgAudio.paused)bgUserPaused=true;},true);
 bgAudio.addEventListener('play',()=>{if(document.hidden){bgAudio.pause();return;}bgUserPaused=false;});
-const bgCanResume=()=>!document.hidden&&bgMusicOn&&!bgUserPaused&&!!followTrainNo&&!!bgAudio.getAttribute('src');
+const bgCanResume=()=>!document.hidden&&bgMusicOn&&!bgUserPaused&&!!followTrainNo&&bgHasPlayed;
+let bgLastTry=0,bgPausedFor=0,bgHasPlayed=false;
+bgAudio.addEventListener('play',()=>{bgHasPlayed=true;});
 function bgResumePlay(){
-  if(!bgResume||!bgCanResume())return;
-  bgResume=false;
-  const at=bgAudio.currentTime;
-  bgAudio.play().catch(()=>{});
-  clearTimeout(bgCheck);
-  bgCheck=setTimeout(()=>{ // 1.5 秒後進度沒前進：串流已斷，重新載入接回原位置
-    if(!bgCanResume()||bgAudio.currentTime>at+0.3)return;
-    bgAudio.addEventListener('loadedmetadata',()=>{try{bgAudio.currentTime=at;}catch(e){}},{once:true});
-    bgAudio.load();bgAudio.play().catch(()=>{});
-  },1500);
+  if(!bgCanResume()||!bgAudio.paused||Date.now()-bgLastTry<4000)return;
+  bgLastTry=Date.now();bgResume=false;window.__sfRestore();
 }
+// 有些 App 外殼切換時不通知網頁，所以另外定時檢查：非手動暫停就接回
+setInterval(()=>{bgPausedFor=bgAudio.paused?bgPausedFor+1:0;if(bgPausedFor>=3)bgResumePlay();},1000);
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){bgResume=true;clearTimeout(bgCheck);bgAudio.pause();}
+  if(document.hidden){bgResume=true;bgAudio.pause();}
   else bgResumePlay();
 });
 window.addEventListener('focus',bgResumePlay);window.addEventListener('pageshow',bgResumePlay);
