@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228f</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228g</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -6245,7 +6245,7 @@ let bgMusicOn=localStorage.getItem('bg_music_on')!=='0';
 const bgMusicBtn=document.getElementById('bgMusicBtn');
 function applyBgMusic(){bgMusicBtn.classList.toggle('on',bgMusicOn);const el=document.getElementById('sfPlayer');const sp=document.getElementById('settingsPage');const settingsOpen=sp&&sp.style.display!=='none';if(el)el.style.display=(bgMusicOn&&!settingsOpen&&typeof followTrainNo!=='undefined'&&followTrainNo)?'inline-flex':'none';if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}}
 window.__bgMusicOff=()=>{bgMusicOn=false;localStorage.setItem('bg_music_on','0');applyBgMusic();};
-bgMusicBtn.addEventListener('click',()=>{bgMusicOn=!bgMusicOn;localStorage.setItem('bg_music_on',bgMusicOn?'1':'0');applyBgMusic();});
+bgMusicBtn.addEventListener('click',()=>{bgMusicOn=!bgMusicOn;if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}localStorage.setItem('bg_music_on',bgMusicOn?'1':'0');applyBgMusic();});
 const bgVol=document.getElementById('bgMusicVol');bgVol.value=localStorage.getItem('bg_music_vol')||'30';const applyVol=()=>{const a=document.getElementById('sfAudio');if(a)a.volume=bgVol.value/100;localStorage.setItem('bg_music_vol',bgVol.value);};const bgVolVal=document.getElementById('bgMusicVolVal');bgVolVal.textContent=bgVol.value+'%';bgVol.addEventListener('input',()=>{bgVolVal.textContent=bgVol.value+'%';applyVol();});let __bgWasFollow=false;setInterval(()=>{applyBgMusic();applyVol();document.addEventListener('visibilitychange',()=>{if(document.hidden){const a=document.getElementById('sfAudio');if(a)a.pause();}});const f=typeof followTrainNo!=='undefined'&&!!followTrainNo;if(!f&&__bgWasFollow){const a=document.getElementById('sfAudio');if(a)a.pause();}if(bgMusicOn&&f&&!__bgWasFollow){const t=document.getElementById('sfToggle');const a=document.getElementById('sfAudio');if(t&&a&&a.paused)t.click();}__bgWasFollow=f;},1000); // 進入跟車自動播放applyBgMusic();applyVol();
 </script>
 </body>
