@@ -730,7 +730,7 @@
 .switch::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .switch.on{background:#34d399}
 .switch.on::after{left:25px}
-body.immersive .header,body.immersive .control-panel,body.immersive .panel,body.immersive .sheet,body.immersive .map-btn-stack,body.immersive .locate-fab,body.immersive #followBanner{opacity:0!important;pointer-events:none!important;transition:opacity .3s}
+body.immersive .header,body.immersive .control-panel,body.immersive .panel,body.immersive .sheet,body.immersive .map-btn-stack,body.immersive .locate-fab,body.immersive #followBanner,body.immersive .sf-player{opacity:0!important;pointer-events:none!important;transition:opacity .3s}
 body.immersive .header,body.immersive .control-panel{display:none!important}
         /* 【新增】車站／看板／附近列車三頁可上下捲動
            原因：上面 #map-container * { touch-action: none } 連同底部面板的觸控捲動一起關掉了 */
@@ -867,13 +867,13 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
       100% { transform: translateX(var(--sf-shift, -50%)); }
     }
   
-.sf-player{position:fixed;left:8px;bottom:190px;z-index:9998;transform:scale(.5);transform-origin:bottom left;display:none}
+.sf-player{position:fixed;left:8px;bottom:190px;z-index:9998;display:none}
 </style>
 </head>
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227x</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227y</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1067,7 +1067,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 <button type="button" id="autoLocateBtn" class="switch" aria-label="開啟即偵測"></button>
             </div>
         </div>
-        <div class="api-panel"><div class="api-panel-title"><span>背景音樂（跟車模式）</span><button type="button" id="bgMusicBtn" class="switch on" aria-label="背景音樂"></button></div></div>
+        <div class="api-panel"><div class="api-panel-title"><span>背景音樂（跟車模式）</span><input type="range" id="bgMusicVol" min="0" max="100" value="50" style="flex:1;margin:0 8px;"><button type="button" id="bgMusicBtn" class="switch on" aria-label="背景音樂"></button></div></div>
         <div class="api-panel"><div class="api-panel-title"><span>沉浸模式（跟車時隱藏介面）</span><button type="button" id="immersiveBtn" class="switch" aria-label="沉浸模式"></button></div></div>
         <!-- 到站警示設定（預設關閉） -->
         <div class="api-panel">
@@ -6246,7 +6246,7 @@ const bgMusicBtn=document.getElementById('bgMusicBtn');
 function applyBgMusic(){bgMusicBtn.classList.toggle('on',bgMusicOn);const el=document.getElementById('sfPlayer');if(el)el.style.display=(bgMusicOn&&typeof followTrainNo!=='undefined'&&followTrainNo)?'inline-flex':'none';if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}}
 window.__bgMusicOff=()=>{bgMusicOn=false;localStorage.setItem('bg_music_on','0');applyBgMusic();};
 bgMusicBtn.addEventListener('click',()=>{bgMusicOn=!bgMusicOn;localStorage.setItem('bg_music_on',bgMusicOn?'1':'0');applyBgMusic();});
-setInterval(applyBgMusic,1000);applyBgMusic();
+const bgVol=document.getElementById('bgMusicVol');bgVol.value=localStorage.getItem('bg_music_vol')||'50';const applyVol=()=>{const a=document.getElementById('sfAudio');if(a)a.volume=bgVol.value/100;localStorage.setItem('bg_music_vol',bgVol.value);};bgVol.addEventListener('input',applyVol);setInterval(()=>{applyBgMusic();applyVol();},1000);applyBgMusic();applyVol();
 </script>
 </body>
 </html>
