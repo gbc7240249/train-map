@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227v</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227w</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4676,7 +4676,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                 if (!nextChecked && upcoming.includes(st)) nextChecked = { st, dist };
                 const speedMps = (typeof lastGpsCtx !== 'undefined' && lastGpsCtx.speedKmh) ? lastGpsCtx.speedKmh / 3.6 : 0;
                 const triggerDist = arrivalDistM + speedMps * 5; // 提前5秒預判，補GPS延遲
-                if (dist <= triggerDist && !arrivalNotified.has(key) && !(window.__suppressKey === key && Date.now() < window.__suppressUntil)) {
+                if (dist <= triggerDist && !arrivalNotified.has(key) && !(window.__suppressKey===key && Date.now()<window.__suppressUntil) && !(window.__suppressKey === key && Date.now() < window.__suppressUntil)) {
                     arrivalNotified.add(key);
                     fireArrivalAlert(st.stationName, dist, key);
                 }
