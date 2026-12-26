@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227q</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227t</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4768,7 +4768,7 @@ if (this.lamps) this.lamps.visible = lampOn;
         function fireArrivalAlert(stationName, distM, key) {
             arrivalAlertKey = key || null;
             const banner = document.getElementById('arrivalBanner');
-            arrivalAlertStation = stationName; if(window.AndroidBridge&&AndroidBridge.markFired)AndroidBridge.markFired(stationName); // 同步原生警示顯示關閉
+            arrivalAlertStation = stationName;
             const textEl = document.getElementById('arrivalBannerText');
             if (textEl) textEl.textContent = `已到達：${stationName}車站`;
             const subEl = document.getElementById('arrivalBannerSub');
@@ -5329,7 +5329,18 @@ if (this.lamps) this.lamps.visible = lampOn;
                 const res = await fetch(url);
                 const data = await res.json();
                 const addr = data.address || {};
-                const result = `${addr.city || addr.county || addr.state || ''}${addr.suburb || addr.city_district || addr.district || addr.town || addr.borough || ''}`.trim();
+                // 最多兩層：車站 1 公里內用「鄉鎮＋站名」，其他用「鄉鎮＋村里」，抓不到村里用「縣市＋鄉鎮」
+                const parts = String(data.display_name || '').split(',').map(x => x.trim());
+                const county = [addr.county, addr.city, addr.state, ...parts].find(x => x && /[縣市]$/.test(x)) || '';
+                const town = [addr.town, addr.city_district, addr.district, addr.suburb, addr.borough, addr.municipality, addr.city, ...parts]
+                    .find(x => x && x !== county && /[鄉鎮市區]$/.test(x)) || '';
+                const village = [addr.village, addr.neighbourhood, addr.suburb, addr.quarter, addr.hamlet, ...parts]
+                    .find(x => x && /[村里]$/.test(x)) || '';
+                let near = null, nearD = 1000;
+                for (const st of traStations) { const d = getDistanceMeters(lat, lng, st.lat, st.lng); if (d < nearD) { near = st; nearD = d; } }
+                // 站名和鄉鎮相同（如鳳林鎮的鳳林站）就不用站名
+                const stName = near && town && !town.startsWith(near.name) ? near.name : '';
+                const result = stName ? town + stName : village ? town + village : county + town;
                 regionDisplay.textContent = result || '無法辨識詳細村里';
             } catch (e) {
                 regionDisplay.textContent = '區域解析失敗';
@@ -5514,17 +5525,18 @@ if (this.lamps) this.lamps.visible = lampOn;
 
             // 雨絲動畫：約 30 fps，下雨就自動播放
             const drops = Array.from({ length: 260 }, () => [Math.random(), Math.random(), 0.6 + Math.random()*0.7]);
-            let raf = 0, last = 0;
+            let raf = 0, last = 0, shown = 0;
             function frame(ts) {
-                if (level() <= 0) { raf = 0; cv.style.display = 'none'; return; }
+                if (level() <= 0 && (shown < 1 || !(on && rainOn))) { raf = 0; shown = 0; cv.style.display = 'none'; return; }
                 raf = requestAnimationFrame(frame);
                 if (ts - last < 32) return;
                 const dt = last ? Math.min((ts - last)/1000, 0.06) : 0.03; last = ts;
                 place();
+                shown += Math.max(-dt*30, Math.min(dt*30, level() - shown)); // 約 3 秒過渡
                 const w = cv.width, h = cv.height;
                 ctx.clearRect(0, 0, w, h); ctx.lineWidth = 1.2; ctx.beginPath();
                 ctx.strokeStyle = isNightNow() ? 'rgba(190,210,245,.34)' : 'rgba(70,100,150,.34)';
-                for (let i = 0; i < Math.round(level()*2.6); i++) {
+                for (let i = 0; i < Math.round(shown*2.6); i++) {
                     const d = drops[i];
                     d[1] += dt*1.4*d[2]; d[0] -= dt*0.25*d[2];
                     if (d[1] > 1) { d[1] = -0.05; d[0] = Math.random()*1.15; }
@@ -5560,7 +5572,15 @@ if (this.lamps) this.lamps.visible = lampOn;
             document.querySelectorAll('[data-wxrain]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.wxrain; save('wx_rain_mode', mode); }));
             $('wxAmount').addEventListener('input', e => { manual = +e.target.value; save('wx_rain_amount', String(manual)); });
             window.addEventListener('resize', place);
-            setInterval(() => { place(); applyTheme(); paint(); run(); fetchRain(); }, 15000);
+            setInterval(() => { place(); applyTheme(); paint(); run(); fetchRain(); }, 5000);
+            // 地圖停止移動就立刻重挑測站（跟車時鏡頭一直動，限制每秒一次）
+            let moveTimer = null, boundMap = null;
+            setInterval(() => {
+                const m = window.__map;
+                if (!m || m === boundMap) return;
+                boundMap = m;
+                m.on('moveend', () => { if (!moveTimer) moveTimer = setTimeout(() => { moveTimer = null; fetchRain(); }, 1000); });
+            }, 1000);
             refresh();
         })();
     </script>
