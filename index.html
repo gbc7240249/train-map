@@ -1025,7 +1025,11 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                         <button type="button" class="style25d-btn" data-wxrain="auto">自動</button>
                         <button type="button" class="style25d-btn" data-wxrain="manual">手動調整</button>
                     </div>
-                    <div class="glow-row" id="wxAmountRow"><span style="font-size:0.8rem;color:#64748b;">雨量</span><input type="range" id="wxAmount" min="0" max="100" style="flex:1;"><span id="wxAmountVal" style="font-size:0.8rem;color:#64748b;"></span></div>
+                    <div class="style25d-row" id="wxTypeRow">
+                        <button type="button" class="style25d-btn" data-wxtype="rain">雨</button>
+                        <button type="button" class="style25d-btn" data-wxtype="snow">雪（僅 2.5D）</button>
+                    </div>
+                    <div class="glow-row" id="wxAmountRow"><span style="font-size:0.8rem;color:#64748b;">強度</span><input type="range" id="wxAmount" min="0" max="100" style="flex:1;"><span id="wxAmountVal" style="font-size:0.8rem;color:#64748b;"></span></div>
                     <details style="margin:10px 0 0"><summary style="font-size:0.8rem;font-weight:700;cursor:pointer;margin-bottom:6px">氣象署授權碼</summary>
                     <div style="display:flex;gap:6px;">
                         <input type="password" id="cwaKey" class="api-input" placeholder="CWA-XXXXXXXX" autocomplete="off" style="flex:1;min-width:0;" />
@@ -1037,6 +1041,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                         <button type="button" id="cwaEditBtn" class="btn-save-api" style="display:none;background:#2563eb;">修改</button>
                     </div>
                     </details>
+                    <div id="wxWind" style="font-size:0.8rem;color:#64748b;margin-top:8px"></div>
                     <div id="wxStatus" style="font-size:0.8rem;color:#64748b;margin-top:8px"></div>
                     <div id="wxOmCredit" style="font-size:0.75rem;margin-top:4px;display:none"><a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#64748b">Weather data by Open-Meteo.com</a></div>
                 </div>
@@ -1819,6 +1824,35 @@ return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
         let tdxToken = null;
         let tdxTokenExpireAt = 0;
         let traStations = []; // { id, name, lat, lng }
+        let timetableDate = ''; // 目前時刻表的營運日
+        let todayOvernight = []; // 換日時暫時被昨晚同車次取代的今日班次
+        // 跨午夜：過了 00:00 的停靠時間接在前一天後面（+1440）
+        function unwrapStops(stops) {
+            let off = 0, prev = null;
+            const fix = v => {
+                if (v === null) return null;
+                if (prev !== null && v + off < prev - 720) off += 1440;
+                return (prev = v + off);
+            };
+            stops.forEach(s => {
+                s.arrMin = fix(s.arrMin); s.depMin = fix(s.depMin);
+                s.timeMin = s.arrMin !== null && s.depMin !== null ? (s.arrMin + s.depMin) / 2 : (s.depMin !== null ? s.depMin : s.arrMin);
+            });
+            return stops;
+        }
+        // 換算成該班次時間軸上的「現在」
+        function trainNowMin(t, nowMin) {
+            const first = t.stops[0].depMin != null ? t.stops[0].depMin : t.stops[0].arrMin;
+            return t.prevDay || (nowMin < 240 && first > 1200) ? nowMin + 1440 : nowMin;
+        }
+        // 前一天班次是否仍在行駛（含 30 分鐘緩衝）
+        function stillRunning(t, nowMin) {
+            const a = t.stops[0], z = t.stops[t.stops.length - 1];
+            const delay = (traLiveDelays[t.trainNo] || {}).delayTime || 0;
+            const first = (a.depMin != null ? a.depMin : a.arrMin) + delay;
+            const last = (z.arrMin != null ? z.arrMin : z.depMin) + delay;
+            return nowMin + 1440 >= first - 30 && nowMin + 1440 <= last + 30;
+        }
         let traTimetables = []; // { trainNo, trainType, dir, destName, stops: [{ stationId, stationName, arrMin, depMin, timeMin }] }
         let traLiveDelays = {}; // { [trainNo]: { delayTime, stationId, stationName, updateTime } }
         let lastLiveBoardFetch = 0;
@@ -2150,7 +2184,8 @@ if (!cars.length || !userMarker) return;
         // 跟車位置推算：時刻表+誤點、加減速曲線、早到等月台
         function estimateTrainPos(t, onTrack = false) {
             const now = new Date();
-            const nowMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
+            const rawMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
+            const nowMin = t.stops.length ? trainNowMin(t, rawMin) : rawMin;
             const lv = traLiveDelays[t.trainNo] || {};
             const tdxDelay = lv.delayTime || 0;
             const delay = onTrack ? followDelay(t.trainNo, tdxDelay) : tdxDelay;
@@ -3129,6 +3164,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
             apiStatusText.textContent = "正在同步 TDX 車站、當日時刻表與即時誤點...";
 
             try {
+                const requestDate = todayDateStr();
                 const [stationsRaw, timetableRaw] = await Promise.all([
                     traStations.length > 0 ? Promise.resolve(null) : fetchTdxJson("Station"),
                     fetchTdxJson("DailyTrainTimetable/Today")
@@ -3150,6 +3186,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     ? timetableRaw.TrainTimetables
                     : (Array.isArray(timetableRaw) ? timetableRaw : []);
 
+                const oldTimetables = traTimetables, oldDate = timetableDate;
                 traTimetables = trainList.map(item => {
                     const info = item.TrainInfo || {};
                     const stopTimes = Array.isArray(item.StopTimes) ? item.StopTimes : [];
@@ -3167,6 +3204,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                             timeMin: validMin
                         };
                     }).filter(s => s.timeMin !== null);
+                    unwrapStops(parsedStops);
 
                     const trainTypeZh = (info.TrainTypeName && info.TrainTypeName.Zh_tw) || info.TrainTypeCode || "列車";
                     const destZh = (info.EndingStationName && info.EndingStationName.Zh_tw) || info.EndingStationID || "";
@@ -3180,6 +3218,23 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                         stops: parsedStops
                     };
                 }).filter(t => t.trainNo && t.stops.length > 0);
+
+                const newDate = timetableRaw.TrainDate || requestDate;
+                todayOvernight = [];
+                if (oldDate && oldDate !== newDate && Date.parse(newDate) - Date.parse(oldDate) === 86400000) {
+                    const d = new Date(), nowMin = d.getHours()*60 + d.getMinutes();
+                    const carried = oldTimetables.filter(t => !t.prevDay && stillRunning(t, nowMin)).map(t => ({ ...t, prevDay: true }));
+                    const nos = new Set(carried.map(t => t.trainNo));
+                    todayOvernight = traTimetables.filter(t => nos.has(t.trainNo));
+                    traTimetables = traTimetables.filter(t => !nos.has(t.trainNo)).concat(carried);
+                } else if (oldDate === newDate) {
+                    // 同一天重新同步時，保留還在跑的夜車
+                    const carried = oldTimetables.filter(t => t.prevDay);
+                    const nos = new Set(carried.map(t => t.trainNo));
+                    todayOvernight = traTimetables.filter(t => nos.has(t.trainNo));
+                    traTimetables = traTimetables.filter(t => !nos.has(t.trainNo)).concat(carried);
+                }
+                timetableDate = newDate;
 
                 await syncTdxLiveBoard(false);
 
@@ -3195,6 +3250,18 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                 isTdxSyncing = false;
             }
         }
+
+        // 換日自動重抓（失敗每分鐘重試一次）；夜車到站後換回今日班次
+        setInterval(() => {
+            if (!traTimetables.length || isTdxSyncing) return;
+            const d = new Date(), nowMin = d.getHours()*60 + d.getMinutes();
+            const done = new Set(traTimetables.filter(t => t.prevDay && !stillRunning(t, nowMin)).map(t => t.trainNo));
+            if (done.size) {
+                traTimetables = traTimetables.filter(t => !(t.prevDay && done.has(t.trainNo))).concat(todayOvernight.filter(t => done.has(t.trainNo)));
+                todayOvernight = todayOvernight.filter(t => !done.has(t.trainNo));
+            }
+            if (timetableDate !== todayDateStr() && hasTdxCredentials()) syncTdxAll(false);
+        }, 60000);
 
         async function syncTdxLiveBoard(showAlertOnError = false) {
             if (!hasTdxCredentials()) {
@@ -3761,6 +3828,9 @@ if (this.lamps) this.lamps.visible = lampOn;
                     }
                     const satOn = style25d === 'satellite';
                     map.setLayoutProperty('satellite-layer', 'visibility', satOn ? 'visible' : 'none');
+                    const satNight = isNightNow(); // 空拍圖本身是白天拍的，夜間調暗降飽和
+                    map.setPaintProperty('satellite-layer', 'raster-brightness-max', satNight ? 0.35 : 1);
+                    map.setPaintProperty('satellite-layer', 'raster-saturation', satNight ? -0.35 : 0);
                     // 衛星模式隱藏地面色塊，避免蓋住空拍圖
                     ['park', 'park_outline', 'landuse_residential', 'landcover_wood', 'landcover_grass',
                      'landcover_ice', 'landcover_wetland', 'landuse_pitch', 'landuse_track',
@@ -4046,7 +4116,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     if (!stops || stops.length === 0) return null;
                     let nowMin = nowMinRaw;
                     // 跨午夜：清晨看到前一晚發車、時刻已超過 24:00 的班次
-                    if (nowMin < 240 && stopDep(stops[0]) > 1200) nowMin += 1440;
+                    nowMin = trainNowMin(train, nowMin);
                     const firstDep = stopDep(stops[0]) + delay;
                     const lastArr = stopArr(stops[stops.length - 1]) + delay;
                     const info = {
@@ -4194,7 +4264,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                         // 行為事件與該車表定停靠時刻越接近，證據越強
                         let timeFactor = 1;
                         if (myStop) {
-                            const evMin = obs.nowMin - ageMin;
+                            const evMin = info.nowMin - ageMin;
                             const stopMin = (stopArr(myStop) + stopDep(myStop)) / 2 + delay;
                             const diff = Math.abs(evMin - stopMin);
                             if (diff > 30) timeFactor = Math.exp(-(diff - 30) / 30);
@@ -5000,7 +5070,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                 if (result.mode === 'locked') {
                     const info = traTimetables.find(t => String(t.trainNo) === String(result.lockedTrainNo));
                     if (info && info.stops.length) {
-                        const nowMin = now.getHours() * 60 + now.getMinutes();
+                        const nowMin = trainNowMin(info, now.getHours() * 60 + now.getMinutes());
                         const firstMin = info.stops[0].depMin != null ? info.stops[0].depMin : info.stops[0].arrMin;
                         const lastStop = info.stops[info.stops.length - 1];
                         const lastMin = lastStop.arrMin != null ? lastStop.arrMin : lastStop.depMin;
@@ -5135,7 +5205,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     // 深夜無車時 TDX 回 404，改顯示今日時刻表接下來班次
                     const nowM = new Date().getHours() * 60 + new Date().getMinutes();
                     const rows = [];
-                    traTimetables.forEach(t => { const st = t.stops.find(x => String(x.stationId) === String(selStation.id)); if (st) { const m = st.depMin != null ? st.depMin : st.arrMin; if (m != null && m >= nowM - 5) rows.push({ no: t.trainNo, type: t.trainType, end: t.destName, m }); } });
+                    traTimetables.forEach(t => { const st = t.stops.find(x => String(x.stationId) === String(selStation.id)); if (st) { let m = st.depMin != null ? st.depMin : st.arrMin; if (t.prevDay && m != null) m -= 1440; if (m != null && m >= nowM - 5) rows.push({ no: t.trainNo, type: t.trainType, end: t.destName, m }); } });
                     rows.sort((a, b) => a.m - b.m);
                     box.innerHTML = head + (rows.length ? '<div class="row-m" style="padding:4px 0">目前無即時看板，顯示時刻表班次</div>' + rows.slice(0, 24).map(r => `<div class="row"><div class="row-no">${r.no}</div><div class="row-main"><div class="row-t">${r.type || ''} → ${r.end || ''}</div><div class="row-m">${String(Math.floor(r.m / 60) % 24).padStart(2, '0')}:${String(r.m % 60).padStart(2, '0')}</div></div></div>`).join('') : '<div class="sheet-empty">此站目前無即時看板資料，時刻表也無接下來班次</div>');
                     return;
@@ -5558,7 +5628,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                         v = h >= -4 ? clamp((4 - h)/8)*0.5 : clamp((h + 10)/6)*0.15;
                     }
                 }
-                const rainDim = level() > 0 ? 0.08 + level()*0.0018 : 0;
+                const rainDim = level() > 0 && !(snowing() && !is25D) ? 0.08 + level()*0.0018 : 0;
                 warm.style.opacity = w.toFixed(3);
                 veil.style.opacity = (1 - (1 - v)*(1 - rainDim)).toFixed(3);
             }
@@ -5654,9 +5724,86 @@ if (this.lamps) this.lamps.visible = lampOn;
                 const typed = keyInput.value.trim();
                 if (!typed) { lockKey(!!cwaKey); return; } // 沒貼新的就沿用原本的
                 cwaKey = typed; localStorage.setItem('cwa_key_x', hideKey(cwaKey));
-                cwaStations = []; cwaAt = 0; cwaTry = 0; lastFetch = null; autoLevel = 0;
+                cwaStations = []; cwaAt = 0; cwaTry = 0; lastFetch = null; windStations = []; windAt = 0; windTry = 0; wind = null; autoLevel = 0;
                 $('wxStatus').textContent = '讀取中…'; lockKey(!!cwaKey); fetchRain();
             });
+
+            // 雪（手動模式、僅 2.5D）與風力
+            let ptype = get('wx_ptype', 'rain');
+            const snowing = () => on && rainOn && mode === 'manual' && ptype === 'snow';
+            let wind = null, windStations = [], windAt = 0, windTry = 0, windBusy = false;
+            async function fetchWind() {
+                const now = Date.now();
+                if (!snowing() || !is25D || windBusy || document.hidden || now - windTry < 60000) return;
+                if (wind && now - wind.at < 600000) return;
+                windBusy = true; windTry = now;
+                const p = here();
+                let got = null;
+                try {
+                    if (cwaKey) {
+                        if (now - windAt > 600000) {
+                            const res = await fetch('https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?format=JSON&Authorization=' + encodeURIComponent(cwaKey));
+                            if (!res.ok) throw new Error(res.status);
+                            windStations = (await res.json()).records.Station.map(st => {
+                                const c = st.GeoInfo.Coordinates.find(x => x.CoordinateName === 'WGS84') || st.GeoInfo.Coordinates[0];
+                                return { name: st.StationName, lat: +c.StationLatitude, lng: +c.StationLongitude,
+                                    ms: parseFloat(st.WeatherElement.WindSpeed), dir: parseFloat(st.WeatherElement.WindDirection),
+                                    time: Date.parse(st.ObsTime.DateTime) };
+                            });
+                            windAt = now;
+                        }
+                        let bd = 20000;
+                        for (const st of windStations) {
+                            if (!(st.ms >= 0 && st.dir >= 0) || now - st.time > 5400000) continue;
+                            const d = getDistanceMeters(p.lat, p.lng, st.lat, st.lng);
+                            if (d < bd) { bd = d; got = { ms: st.ms, dir: st.dir, src: '氣象署 ' + st.name + '站' }; }
+                        }
+                    }
+                } catch (e) { windStations = []; windAt = 0; }
+                try {
+                    if (!got) {
+                        const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + p.lat.toFixed(3) + '&longitude=' + p.lng.toFixed(3) + '&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=ms');
+                        if (!res.ok) throw new Error(res.status);
+                        const c = (await res.json()).current;
+                        if (typeof c.wind_speed_10m === 'number') got = { ms: c.wind_speed_10m, dir: c.wind_direction_10m, src: 'Open-Meteo（模型資料）' };
+                    }
+                } catch (e) { /* 抓不到就沿用上次的風 */ }
+                if (got) wind = { ...got, at: now };
+                windBusy = false; showWind();
+            }
+            function showWind() {
+                $('wxWind').style.display = snowing() ? '' : 'none';
+                $('wxWind').textContent = wind ? '風力：' + wind.src + '，' + wind.ms.toFixed(1) + ' m/s' : '風力：尚未取得（切到 2.5D 後讀取）';
+            }
+
+            const flake = document.createElement('canvas'); flake.width = flake.height = 64;
+            { const g = flake.getContext('2d'), r = g.createRadialGradient(32,32,0,32,32,32);
+              r.addColorStop(0,'#fff'); r.addColorStop(.5,'rgba(255,255,255,.85)'); r.addColorStop(1,'rgba(255,255,255,0)');
+              g.fillStyle = r; g.fillRect(0,0,64,64); }
+            // x, y, 遠近(0 遠～1 近), 擺動相位
+            const flakes = Array.from({ length: 700 }, () => [Math.random(), Math.random(), Math.random(), Math.random()*6.28]);
+            let clock = 0;
+            function drawSnow(dt, w, h) {
+                clock += dt;
+                const k = shown/100, n = Math.round(Math.pow(k, 1.3)*flakes.length);
+                const power = wind ? Math.min(1, wind.ms/12) : 0.15;
+                const gust = 1 + .55*Math.sin(clock*.9) + .25*Math.sin(clock*2.3); // 陣風
+                const bearing = window.__map ? window.__map.getBearing() : 0;
+                // 風向是「從哪裡吹來」，換算成畫面上的左右與遠近
+                const to = ((wind ? wind.dir : 270) + 180 - bearing) * Math.PI/180;
+                const vx = Math.sin(to)*power*gust*260, vz = Math.cos(to)*power*gust;
+                for (let i = 0; i < n; i++) {
+                    const f = flakes[i], near = .35 + f[2]*.65, size = 1.5 + 6*f[2]*f[2];
+                    f[1] += dt*(40 + 60*k)*near*(1 - vz*.25)/h;
+                    f[0] += dt*vx*near/w;
+                    if (f[1] > 1.02) { f[1] = -0.02; f[0] = Math.random(); }
+                    f[0] = (f[0] % 1 + 1) % 1;
+                    const sway = Math.sin(clock*1.4*near + f[3])*(5 + 10*power)*near;
+                    ctx.globalAlpha = .4 + .6*f[2];
+                    ctx.drawImage(flake, f[0]*w + sway, f[1]*h, size, size);
+                }
+                ctx.globalAlpha = 1;
+            }
 
             // 雨絲動畫：約 30 fps，下雨就自動播放
             const drops = Array.from({ length: 260 }, () => [Math.random(), Math.random(), 0.6 + Math.random()*0.7]);
@@ -5669,7 +5816,9 @@ if (this.lamps) this.lamps.visible = lampOn;
                 place();
                 shown += Math.max(-dt*30, Math.min(dt*30, level() - shown)); // 約 3 秒過渡
                 const w = cv.width, h = cv.height;
-                ctx.clearRect(0, 0, w, h); ctx.lineWidth = 1.2; ctx.beginPath();
+                ctx.clearRect(0, 0, w, h);
+                if (snowing()) { if (is25D) drawSnow(dt, w, h); return; }
+                ctx.lineWidth = 1.2; ctx.beginPath();
                 ctx.strokeStyle = isNightNow() ? 'rgba(190,210,245,.34)' : 'rgba(70,100,150,.34)';
                 for (let i = 0; i < Math.round(shown*2.6); i++) {
                     const d = drops[i];
@@ -5696,7 +5845,10 @@ if (this.lamps) this.lamps.visible = lampOn;
                 $('wxAmount').value = manual; $('wxAmountVal').textContent = manual + '%';
                 document.querySelectorAll('[data-wxsky]').forEach(b => b.classList.toggle('selected', b.dataset.wxsky === sky));
                 document.querySelectorAll('[data-wxrain]').forEach(b => b.classList.toggle('selected', b.dataset.wxrain === mode));
-                place(); applyTheme(); paint(); run(); fetchRain();
+                document.querySelectorAll('[data-wxtype]').forEach(b => b.classList.toggle('selected', b.dataset.wxtype === ptype));
+                $('wxTypeRow').style.display = mode === 'manual' ? '' : 'none';
+                showWind();
+                place(); applyTheme(); paint(); run(); fetchRain(); fetchWind();
             }
             const save = (k, v) => { localStorage.setItem(k, v); refresh(); };
             $('wxBtn').addEventListener('click', () => { on = !on; save('wx_on', on ? '1' : '0'); });
@@ -5704,10 +5856,12 @@ if (this.lamps) this.lamps.visible = lampOn;
             $('wxDuskSw').addEventListener('click', () => { duskOn = !duskOn; if (!duskOn && sky === 'dusk') { sky = 'auto'; localStorage.setItem('wx_sky', sky); } save('wx_dusk_on', duskOn ? '1' : '0'); });
             $('wxRainBtn').addEventListener('click', () => { rainOn = !rainOn; save('wx_rain_on', rainOn ? '1' : '0'); });
             document.querySelectorAll('[data-wxsky]').forEach(b => b.addEventListener('click', () => { sky = b.dataset.wxsky; save('wx_sky', sky); }));
+            document.querySelectorAll('[data-wxtype]').forEach(b => b.addEventListener('click', () => { ptype = b.dataset.wxtype; save('wx_ptype', ptype); }));
             document.querySelectorAll('[data-wxrain]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.wxrain; save('wx_rain_mode', mode); }));
             $('wxAmount').addEventListener('input', e => { manual = +e.target.value; save('wx_rain_amount', String(manual)); });
             window.addEventListener('resize', place);
             setInterval(() => { place(); applyTheme(); paint(); run(); fetchRain(); }, 5000);
+            setInterval(() => { paint(); fetchWind(); }, 1000); // 切換 2.5D／平面時即時反應
             // 地圖停止移動就立刻重挑測站（跟車時鏡頭一直動，限制每秒一次）
             let moveTimer = null, boundMap = null;
             setInterval(() => {
