@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227o</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227p</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -908,7 +908,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                     </div>
                     </details>
                     <div id="wxStatus" style="font-size:0.8rem;color:#64748b;margin-top:8px"></div>
-                    <div style="font-size:0.75rem;margin-top:4px"><a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#64748b">Weather data by Open-Meteo.com</a></div>
+                    <div id="wxOmCredit" style="font-size:0.75rem;margin-top:4px;display:none"><a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#64748b">Weather data by Open-Meteo.com</a></div>
                 </div>
             </div>
         </div>
@@ -3181,7 +3181,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     attributionControl: false,
                     padding: { top: 0, bottom: 0, left: 0, right: 0 }
                 });
-                map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Weather data by Open-Meteo.com' }), 'top-left');
+                window.__attrCtl = new maplibregl.AttributionControl({ compact: true, customAttribution: window.__wxCredit || '' }); map.addControl(window.__attrCtl, 'top-left');
                 setTimeout(() => { const a = document.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open'); } }, 3500); // 版權標示 3.5 秒自動收合
                 if (map.dragPan) map.dragPan.enable();
                 if (map.scrollZoom) map.scrollZoom.enable();
@@ -5391,7 +5391,18 @@ if (this.lamps) this.lamps.visible = lampOn;
                     m.setStyle(window.__mapIsNight ? 'https://tiles.openfreemap.org/styles/fiord' : 'https://tiles.openfreemap.org/styles/liberty', { diff: false });
                 }, 850);
             }
+            let rainSrc = ''; // 目前實際使用的降雨資料來源
+            function credit() { // 版權資訊只標示正在使用的來源
+                const src = (on && rainOn && mode === 'auto') ? rainSrc : '';
+                const html = src === 'cwa' ? '天氣資料：<a href="https://opendata.cwa.gov.tw/" target="_blank" rel="noopener">中央氣象署</a>'
+                    : src === 'om' ? '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>' : '';
+                window.__wxCredit = html;
+                $('wxOmCredit').style.display = src === 'om' ? '' : 'none';
+                const c = window.__attrCtl;
+                if (c && c._map && c.options.customAttribution !== html) { c.options.customAttribution = html; c._updateAttributions(); }
+            }
             function paint() {
+                credit();
                 let w = 0, v = 0;
                 if (on && skyOn) {
                     if (sky === 'dusk') { w = 1; v = 0.12; }
@@ -5448,7 +5459,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                 const now = Date.now();
                 if (lastFetch && now - lastFetch.t < 60000) return;
                 if (lastFetch && lastFetch.ok && now - lastFetch.t < 600000 && getDistanceMeters(lastFetch.lat, lastFetch.lng, p.lat, p.lng) < 5000) {
-                    show(lastFetch.mm, lastFetch.text); return;
+                    rainSrc = 'om'; show(lastFetch.mm, lastFetch.text); return;
                 }
                 lastFetch = { t: now, lat: p.lat, lng: p.lng, ok: false };
                 try {
@@ -5457,8 +5468,8 @@ if (this.lamps) this.lamps.visible = lampOn;
                     const mm = (await res.json()).current.precipitation;
                     if (typeof mm !== 'number') throw new Error('no data');
                     Object.assign(lastFetch, { ok: true, mm, text: 'Open-Meteo（備用，模型資料）：' + (mm > 0 ? '近 15 分鐘 '+mm+' mm' : '沒有降雨') });
-                    show(mm, lastFetch.text);
-                } catch (e) { show(0, '氣象資料讀取失敗，稍後重試'); }
+                    rainSrc = 'om'; show(mm, lastFetch.text);
+                } catch (e) { rainSrc = ''; show(0, '氣象資料讀取失敗，稍後重試'); }
             }
             async function fetchRain() {
                 if (!(on && rainOn && mode === 'auto') || busy || document.hidden) return;
@@ -5468,7 +5479,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     const p = here(), st = nearestStation(p);
                     if (st) {
                         const t = new Date(st.time).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
-                        show(st.mm*1.5, '氣象署 '+st.name+'站（'+st.km.toFixed(1)+' 公里）'+t+'：近 10 分鐘 '+st.mm+' mm');
+                        rainSrc = 'cwa'; show(st.mm*1.5, '氣象署 '+st.name+'站（'+st.km.toFixed(1)+' 公里）'+t+'：近 10 分鐘 '+st.mm+' mm');
                     } else await openMeteo(p);
                 } finally { busy = false; paint(); run(); }
             }
