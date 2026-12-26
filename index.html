@@ -743,7 +743,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227h</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1227i</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -875,7 +875,30 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <div class="api-panel-title"><span>列車外觀</span></div>
 <select id="trainModelSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="">自動（依 TDX 車種）</option></select>
 </div>
-<div class="api-panel">
+<!-- 天氣系統設定 -->
+        <div class="api-panel">
+            <div class="api-panel-title"><span>天氣系統</span><button type="button" id="wxBtn" class="switch" aria-label="天氣系統"></button></div>
+            <div id="wxBody">
+                <div class="api-panel-title" style="margin-top:12px"><span>天色變化</span><button type="button" id="wxSkyBtn" class="switch" aria-label="天色變化"></button></div>
+                <div class="style25d-row" id="wxSkyRow">
+                    <button type="button" class="style25d-btn" data-wxsky="auto" style="font-size:0.8rem">自動</button>
+                    <button type="button" class="style25d-btn" data-wxsky="day" style="font-size:0.8rem">白天</button>
+                    <button type="button" class="style25d-btn" data-wxsky="dusk" style="font-size:0.8rem">晨間及日落</button>
+                    <button type="button" class="style25d-btn" data-wxsky="night" style="font-size:0.8rem">夜晚</button>
+                </div>
+                <div class="api-panel-title" style="margin-top:12px"><span>天氣變化</span><button type="button" id="wxRainBtn" class="switch" aria-label="天氣變化"></button></div>
+                <div id="wxRainBody">
+                    <div class="style25d-row">
+                        <button type="button" class="style25d-btn" data-wxrain="auto">自動</button>
+                        <button type="button" class="style25d-btn" data-wxrain="manual">手動調整</button>
+                    </div>
+                    <div class="glow-row" id="wxAmountRow"><span style="font-size:0.8rem;color:#64748b;">雨量</span><input type="range" id="wxAmount" min="0" max="100" style="flex:1;"><span id="wxAmountVal" style="font-size:0.8rem;color:#64748b;"></span></div>
+                    <div id="wxStatus" style="font-size:0.8rem;color:#64748b;margin-top:8px"></div>
+                    <div style="font-size:0.75rem;margin-top:4px"><a href="https://open-meteo.com/" target="_blank" rel="noopener" style="color:#64748b">Weather data by Open-Meteo.com</a></div>
+                </div>
+            </div>
+        </div>
+        <div class="api-panel" id="dayNightPanel">
             <div class="api-panel-title"><span>日夜模式</span></div>
             <div class="style25d-row" id="dayNightRow">
                 <button type="button" class="style25d-btn" data-daynight="auto">自動</button>
@@ -1588,7 +1611,7 @@ return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
         let is25D = localStorage.getItem('train_view_25d')==='1'; // 記住上次開的 2.5D/平面模式
         let showTrain = localStorage.getItem('train_display') !== 'off';
         let dayNight = localStorage.getItem('day_night_mode') || 'auto';
-        function isNightNow() { if (dayNight==='night') return true; if (dayNight==='day') return false; const h = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'})).getHours(); return h>=18 || h<5; }
+        function isNightNow() { const w = window.__wxNight ? window.__wxNight() : null; if (w !== null) return w; if (dayNight==='night') return true; if (dayNight==='day') return false; const h = new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'})).getHours(); return h>=18 || h<5; }
         let style25d = localStorage.getItem('map_style_25d') || 'light'; // gray | light | satellite
         // 到站警示（預設關閉）
         let arrivalOn = localStorage.getItem('arrival_on') === 'on';
@@ -3144,7 +3167,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     attributionControl: false,
                     padding: { top: 0, bottom: 0, left: 0, right: 0 }
                 });
-                map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
+                map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Weather data by Open-Meteo.com' }), 'top-left');
                 setTimeout(() => { const a = document.querySelector('.maplibregl-ctrl-attrib'); if (a) { a.classList.remove('maplibregl-compact-show'); a.removeAttribute('open'); } }, 3500); // 版權標示 3.5 秒自動收合
                 if (map.dragPan) map.dragPan.enable();
                 if (map.scrollZoom) map.scrollZoom.enable();
@@ -5298,6 +5321,125 @@ if (this.lamps) this.lamps.visible = lampOn;
                 regionDisplay.textContent = '區域解析失敗';
             }
         }
+        /* ===== 天氣系統：天色變化＋下雨 ===== */
+        (() => {
+            const $ = i => document.getElementById(i), get = (k, d) => localStorage.getItem(k) || d;
+            let on = get('wx_on','0') === '1', skyOn = get('wx_sky_on','1') === '1', rainOn = get('wx_rain_on','1') === '1';
+            let sky = get('wx_sky','auto'), mode = get('wx_rain_mode','auto'), manual = +get('wx_rain_amount','40');
+            let autoLevel = 0, lastFetch = null, busy = false;
+            const box = $('map').parentNode;
+            const tint = document.createElement('div'), cv = document.createElement('canvas');
+            [tint, cv].forEach(el => { el.style.cssText = 'position:absolute;pointer-events:none;z-index:1;display:none'; box.appendChild(el); });
+            const ctx = cv.getContext('2d');
+
+            function place() { // 對齊地圖範圍
+                const m = $('map');
+                [tint, cv].forEach(el => Object.assign(el.style, { left: m.offsetLeft+'px', top: m.offsetTop+'px', width: m.offsetWidth+'px', height: m.offsetHeight+'px' }));
+                if (cv.width !== m.offsetWidth || cv.height !== m.offsetHeight) { cv.width = m.offsetWidth; cv.height = m.offsetHeight; }
+            }
+            function here() {
+                if (followTrainNo && followTrainPos) return { lat: followTrainPos.lat, lng: followTrainPos.lng };
+                if (window.__map) { const c = window.__map.getCenter(); return { lat: c.lat, lng: c.lng }; }
+                return { lat: 23.8, lng: 121 };
+            }
+            function sunElevation() { // 太陽仰角（度）
+                const p = here(), r = Math.PI/180, d = Date.now()/86400000 - 10957.5;
+                const g = (357.529 + 0.98560028*d)*r, L = (280.459 + 0.98564736*d + 1.915*Math.sin(g) + 0.02*Math.sin(2*g))*r, e = 23.439*r;
+                const dec = Math.asin(Math.sin(e)*Math.sin(L)), ra = Math.atan2(Math.cos(e)*Math.sin(L), Math.cos(L));
+                const ha = (280.46061837 + 360.98564736629*d + p.lng)*r - ra;
+                return Math.asin(Math.sin(p.lat*r)*Math.sin(dec) + Math.cos(p.lat*r)*Math.cos(dec)*Math.cos(ha))/r;
+            }
+            function phase() {
+                if (sky !== 'auto') return sky;
+                const h = sunElevation();
+                return h < -4 ? 'night' : h < 8 ? 'dusk' : 'day';
+            }
+            window.__wxNight = () => (on && skyOn) ? phase() === 'night' : null;
+
+            const level = () => !(on && rainOn) ? 0 : mode === 'manual' ? manual : autoLevel;
+
+            function applyTheme() {
+                const m = window.__map;
+                if (m && window.__mapIsNight !== isNightNow()) {
+                    window.__mapIsNight = isNightNow();
+                    m.setStyle(window.__mapIsNight ? 'https://tiles.openfreemap.org/styles/fiord' : 'https://tiles.openfreemap.org/styles/liberty', { diff: false });
+                }
+            }
+            function paint() {
+                const layers = [];
+                if (on && skyOn && phase() === 'dusk') layers.push('linear-gradient(to bottom, rgba(255,110,60,.45), rgba(255,170,90,.22) 40%, rgba(120,80,160,.12))');
+                if (level() > 0) { const a = (0.08 + level()*0.0018).toFixed(3); layers.push('linear-gradient(rgba(60,75,100,'+a+'),rgba(60,75,100,'+a+'))'); }
+                tint.style.background = layers.join(',');
+                tint.style.display = layers.length ? 'block' : 'none';
+            }
+
+            async function fetchRain() {
+                if (!(on && rainOn && mode === 'auto') || busy || document.hidden) return;
+                const p = here(), now = Date.now();
+                // 10 分鐘或移動約 5 公里才重抓；失敗後 1 分鐘再試
+                if (lastFetch && now - lastFetch.t < 60000) return;
+                if (lastFetch && lastFetch.ok && now - lastFetch.t < 600000 && getDistanceMeters(lastFetch.lat, lastFetch.lng, p.lat, p.lng) < 5000) return;
+                busy = true; lastFetch = { t: now, lat: p.lat, lng: p.lng, ok: false };
+                try {
+                    const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude='+p.lat.toFixed(3)+'&longitude='+p.lng.toFixed(3)+'&current=precipitation');
+                    if (!res.ok) throw new Error(res.status);
+                    const mm = (await res.json()).current.precipitation;
+                    if (typeof mm !== 'number') throw new Error('no data');
+                    lastFetch.ok = true;
+                    autoLevel = mm > 0 ? Math.min(100, Math.round(20 + mm*20)) : 0;
+                    $('wxStatus').textContent = mm > 0 ? '目前位置降雨 '+mm+' mm（近 15 分鐘，模型資料）' : '目前位置沒有降雨（模型資料）';
+                } catch (e) { $('wxStatus').textContent = '氣象資料讀取失敗，稍後重試'; }
+                busy = false; paint(); run();
+            }
+
+            // 雨絲動畫：約 30 fps，下雨就自動播放
+            const drops = Array.from({ length: 260 }, () => [Math.random(), Math.random(), 0.6 + Math.random()*0.7]);
+            let raf = 0, last = 0;
+            function frame(ts) {
+                if (level() <= 0) { raf = 0; cv.style.display = 'none'; return; }
+                raf = requestAnimationFrame(frame);
+                if (ts - last < 32) return;
+                const dt = last ? Math.min((ts - last)/1000, 0.06) : 0.03; last = ts;
+                place();
+                const w = cv.width, h = cv.height;
+                ctx.clearRect(0, 0, w, h); ctx.lineWidth = 1.2; ctx.beginPath();
+                ctx.strokeStyle = isNightNow() ? 'rgba(190,210,245,.55)' : 'rgba(70,100,150,.55)';
+                for (let i = 0; i < Math.round(level()*2.6); i++) {
+                    const d = drops[i];
+                    d[1] += dt*1.4*d[2]; d[0] -= dt*0.25*d[2];
+                    if (d[1] > 1) { d[1] = -0.05; d[0] = Math.random()*1.15; }
+                    ctx.moveTo(d[0]*w, d[1]*h); ctx.lineTo(d[0]*w - 3*d[2], d[1]*h + 16*d[2]);
+                }
+                ctx.stroke();
+            }
+            function run() { if (level() > 0 && !raf) { place(); cv.style.display = 'block'; last = 0; raf = requestAnimationFrame(frame); } }
+
+            function refresh() {
+                $('wxBtn').classList.toggle('on', on);
+                $('wxSkyBtn').classList.toggle('on', skyOn);
+                $('wxRainBtn').classList.toggle('on', rainOn);
+                $('wxBody').style.display = on ? '' : 'none';
+                $('wxSkyRow').style.display = skyOn ? '' : 'none';
+                $('wxRainBody').style.display = rainOn ? '' : 'none';
+                $('dayNightPanel').style.display = (on && skyOn) ? 'none' : '';
+                $('wxAmountRow').style.display = mode === 'manual' ? '' : 'none';
+                $('wxStatus').style.display = mode === 'auto' ? '' : 'none';
+                $('wxAmount').value = manual; $('wxAmountVal').textContent = manual + '%';
+                document.querySelectorAll('[data-wxsky]').forEach(b => b.classList.toggle('selected', b.dataset.wxsky === sky));
+                document.querySelectorAll('[data-wxrain]').forEach(b => b.classList.toggle('selected', b.dataset.wxrain === mode));
+                place(); applyTheme(); paint(); run(); fetchRain();
+            }
+            const save = (k, v) => { localStorage.setItem(k, v); refresh(); };
+            $('wxBtn').addEventListener('click', () => { on = !on; save('wx_on', on ? '1' : '0'); });
+            $('wxSkyBtn').addEventListener('click', () => { skyOn = !skyOn; save('wx_sky_on', skyOn ? '1' : '0'); });
+            $('wxRainBtn').addEventListener('click', () => { rainOn = !rainOn; save('wx_rain_on', rainOn ? '1' : '0'); });
+            document.querySelectorAll('[data-wxsky]').forEach(b => b.addEventListener('click', () => { sky = b.dataset.wxsky; save('wx_sky', sky); }));
+            document.querySelectorAll('[data-wxrain]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.wxrain; save('wx_rain_mode', mode); }));
+            $('wxAmount').addEventListener('input', e => { manual = +e.target.value; save('wx_rain_amount', String(manual)); });
+            window.addEventListener('resize', place);
+            setInterval(() => { place(); applyTheme(); paint(); run(); fetchRain(); }, 15000);
+            refresh();
+        })();
     </script>
 </body>
 </html>
