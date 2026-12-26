@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228h</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228i</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3487,13 +3487,14 @@ this.train = train; this.scene.add(train);
                         grad.addColorStop(1,'rgba(255,255,255,0)');
                         gx.fillStyle=grad; gx.fillRect(0,0,128,128);
                         this.glowShellMat = new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(gc), color:0x2563eb, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+                        this.glowSideMat = this.glowShellMat.clone(); // 左右兩片另用材質，依視角淡化
                         this.glowShell = new THREE.Group();
                         [32,11,-10,-31,-52].forEach(z => {
                             const ground = new THREE.Mesh(new THREE.PlaneGeometry(15,30), this.glowShellMat);
                             ground.rotation.x=-Math.PI/2; ground.position.set(0,0.5,z);
                             this.glowShell.add(ground);
                             [-2.6,2.6].forEach(x => {
-                                const side = new THREE.Mesh(new THREE.PlaneGeometry(30,8), this.glowShellMat);
+                                const side = new THREE.Mesh(new THREE.PlaneGeometry(30,8), this.glowSideMat);
                                 side.rotation.y=Math.PI/2; side.position.set(x,2.4,z);
                                 this.glowShell.add(side);
                             });
@@ -3575,6 +3576,9 @@ this.train = train; this.scene.add(train);
                             if (this.glowShell) {
                                 this.glowShell.visible = trainGlowOn;
                                 this.glowShellMat.color.set(trainGlowColor); this.glowShellMat.opacity = trainGlowOpacity;
+                                // 正對車頭、車尾或俯視時，側光淡掉，避免壓成兩條亮線
+                                const f = Math.abs(Math.sin((heading - this.map.getBearing()) * Math.PI / 180) * Math.sin(this.map.getPitch() * Math.PI / 180));
+                                this.glowSideMat.color.set(trainGlowColor); this.glowSideMat.opacity = trainGlowOpacity * f * f * (3 - 2 * f);
                             }
                         }
                         const night = isNightNow();
@@ -6246,7 +6250,31 @@ const bgMusicBtn=document.getElementById('bgMusicBtn');
 function applyBgMusic(){bgMusicBtn.classList.toggle('on',bgMusicOn);const el=document.getElementById('sfPlayer');const sp=document.getElementById('settingsPage');const settingsOpen=sp&&sp.style.display!=='none';if(el)el.style.display=(bgMusicOn&&!settingsOpen&&typeof followTrainNo!=='undefined'&&followTrainNo)?'inline-flex':'none';if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}}
 window.__bgMusicOff=()=>{bgMusicOn=false;localStorage.setItem('bg_music_on','0');applyBgMusic();};
 bgMusicBtn.addEventListener('click',()=>{bgMusicOn=!bgMusicOn;if(!bgMusicOn){const a=document.getElementById('sfAudio');if(a)a.pause();}localStorage.setItem('bg_music_on',bgMusicOn?'1':'0');applyBgMusic();});
-const bgVol=document.getElementById('bgMusicVol');bgVol.value=localStorage.getItem('bg_music_vol')||'30';const applyVol=()=>{const a=document.getElementById('sfAudio');if(a)a.volume=bgVol.value/100;localStorage.setItem('bg_music_vol',bgVol.value);};const bgVolVal=document.getElementById('bgMusicVolVal');bgVolVal.textContent=bgVol.value+'%';bgVol.addEventListener('input',()=>{bgVolVal.textContent=bgVol.value+'%';applyVol();});let __bgWasFollow=false;setInterval(()=>{applyBgMusic();applyVol();document.addEventListener('visibilitychange',()=>{if(document.hidden){const a=document.getElementById('sfAudio');if(a)a.pause();}});const f=typeof followTrainNo!=='undefined'&&!!followTrainNo;if(!f&&__bgWasFollow){const a=document.getElementById('sfAudio');if(a)a.pause();}if(bgMusicOn&&f&&(!__bgWasFollow||document.getElementById('sfAudio')?.paused)){const t=document.getElementById('sfToggle');const a=document.getElementById('sfAudio');if(t&&a&&a.paused)t.click();}__bgWasFollow=f;},1000); // 進入跟車自動播放applyBgMusic();applyVol();
+const bgVol=document.getElementById('bgMusicVol');bgVol.value=localStorage.getItem('bg_music_vol')||'30';
+const bgVolVal=document.getElementById('bgMusicVolVal');
+const applyVol=()=>{const a=document.getElementById('sfAudio');if(a)a.volume=bgVol.value/100;bgVolVal.textContent=bgVol.value+'%';};
+bgVol.addEventListener('input',()=>{localStorage.setItem('bg_music_vol',bgVol.value);applyVol();});
+// 只在「剛開始跟車」或「剛打開開關」時自動播一次；手動暫停後不再干涉
+let bgWasFollow=false,bgWasOn=bgMusicOn,bgWant=false,bgResume=false;
+function bgTick(){
+  applyBgMusic();applyVol();
+  const a=document.getElementById('sfAudio'),t=document.getElementById('sfToggle'),sp=document.getElementById('settingsPage');
+  const f=typeof followTrainNo!=='undefined'&&!!followTrainNo;
+  if(bgMusicOn&&f&&(!bgWasFollow||!bgWasOn))bgWant=true;
+  if(!f&&bgWasFollow&&a)a.pause();
+  if(!f||!bgMusicOn){bgWant=false;bgResume=false;}
+  bgWasFollow=f;bgWasOn=bgMusicOn;
+  // 在設定頁打開開關時，等回到跟車畫面才播
+  if(bgWant&&!document.hidden&&!(sp&&sp.style.display!=='none')&&a&&t){bgWant=false;if(a.paused)t.click();}
+}
+const bgAudio=document.getElementById('sfAudio');
+// 切出 App 暫停，切回續播（原本手動暫停的不播）
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){if(!bgAudio.paused){bgResume=true;bgAudio.pause();}}
+  else if(bgResume){bgResume=false;if(bgMusicOn&&followTrainNo)bgAudio.play().catch(()=>{});}
+});
+bgAudio.addEventListener('play',()=>{if(document.hidden){bgResume=true;bgAudio.pause();}}); // 載入中途切出去
+setInterval(bgTick,500);applyBgMusic();applyVol();
 </script>
 </body>
 </html>
