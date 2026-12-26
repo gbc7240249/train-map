@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1230</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1228k</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1842,8 +1842,7 @@ return {keyFor,geometry,paintFlat,current,lastIndex,flatEnd,
         }
         // 換算成該班次時間軸上的「現在」
         function trainNowMin(t, nowMin) {
-            const first = t.stops[0].depMin != null ? t.stops[0].depMin : t.stops[0].arrMin;
-            return t.prevDay || (nowMin < 240 && first > 1200) ? nowMin + 1440 : nowMin;
+            return t.prevDay || stillRunning(t, nowMin) ? nowMin + 1440 : nowMin;
         }
         // 前一天班次是否仍在行駛（含 30 分鐘緩衝）
         function stillRunning(t, nowMin) {
@@ -3187,7 +3186,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     : (Array.isArray(timetableRaw) ? timetableRaw : []);
 
                 const oldTimetables = traTimetables, oldDate = timetableDate;
-                traTimetables = trainList.map(item => {
+                const parseTrains = list => list.map(item => {
                     const info = item.TrainInfo || {};
                     const stopTimes = Array.isArray(item.StopTimes) ? item.StopTimes : [];
                     const parsedStops = stopTimes.map(st => {
@@ -3218,6 +3217,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                         stops: parsedStops
                     };
                 }).filter(t => t.trainNo && t.stops.length > 0);
+                traTimetables = parseTrains(trainList);
 
                 const newDate = timetableRaw.TrainDate || requestDate;
                 todayOvernight = [];
@@ -3233,6 +3233,18 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
                     const nos = new Set(carried.map(t => t.trainNo));
                     todayOvernight = traTimetables.filter(t => nos.has(t.trainNo));
                     traTimetables = traTimetables.filter(t => !nos.has(t.trainNo)).concat(carried);
+                }
+                // 清晨開啟時沒有昨日班表可沿用：另外抓，只留還在行駛的車
+                const clock = new Date(), clockMin = clock.getHours()*60 + clock.getMinutes();
+                if (clockMin < 600 && !traTimetables.some(t => t.prevDay)) {
+                    try {
+                        const yDate = new Date(Date.parse(newDate) - 86400000).toISOString().slice(0, 10);
+                        const yRaw = await fetchTdxJson("DailyTrainTimetable/TrainDate/" + yDate);
+                        const carried = parseTrains(yRaw.TrainTimetables || []).filter(t => stillRunning(t, clockMin)).map(t => ({ ...t, prevDay: true }));
+                        const nos = new Set(carried.map(t => t.trainNo));
+                        todayOvernight = traTimetables.filter(t => nos.has(t.trainNo));
+                        traTimetables = traTimetables.filter(t => !nos.has(t.trainNo)).concat(carried);
+                    } catch (e) { console.warn('昨日班表抓取失敗，改用今日班表推估', e); }
                 }
                 timetableDate = newDate;
 
@@ -5205,7 +5217,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     // 深夜無車時 TDX 回 404，改顯示今日時刻表接下來班次
                     const nowM = new Date().getHours() * 60 + new Date().getMinutes();
                     const rows = [];
-                    traTimetables.forEach(t => { const st = t.stops.find(x => String(x.stationId) === String(selStation.id)); if (st) { let m = st.depMin != null ? st.depMin : st.arrMin; if (t.prevDay && m != null) m -= 1440; if (m != null && m >= nowM - 5) rows.push({ no: t.trainNo, type: t.trainType, end: t.destName, m }); } });
+                    traTimetables.forEach(t => { const st = t.stops.find(x => String(x.stationId) === String(selStation.id)); if (st) { let m = st.depMin != null ? st.depMin : st.arrMin; if (m != null && trainNowMin(t, nowM) > nowM) m -= 1440; if (m != null && m >= nowM - 5) rows.push({ no: t.trainNo, type: t.trainType, end: t.destName, m }); } });
                     rows.sort((a, b) => a.m - b.m);
                     box.innerHTML = head + (rows.length ? '<div class="row-m" style="padding:4px 0">目前無即時看板，顯示時刻表班次</div>' + rows.slice(0, 24).map(r => `<div class="row"><div class="row-no">${r.no}</div><div class="row-main"><div class="row-t">${r.type || ''} → ${r.end || ''}</div><div class="row-m">${String(Math.floor(r.m / 60) % 24).padStart(2, '0')}:${String(r.m % 60).padStart(2, '0')}</div></div></div>`).join('') : '<div class="sheet-empty">此站目前無即時看板資料，時刻表也無接下來班次</div>');
                     return;
