@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1233</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1236</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1006,7 +1006,9 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <select id="trainModelSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="">自動（依 TDX 車種）</option></select>
 </div>
 <!-- 天氣系統設定 -->
-        <div class="api-panel">
+        <!-- 【新增】平交道圖示開關 -->
+<div class="api-panel"><div class="api-panel-title"><span>平交道圖示</span><button type="button" id="crossingBtn" class="switch" aria-label="平交道圖示"></button></div></div>
+<div class="api-panel">
             <div class="api-panel-title"><span>天氣系統</span><button type="button" id="wxBtn" class="switch" aria-label="天氣系統"></button></div>
             <div id="wxBody">
                 <div class="api-panel-title" style="margin-top:12px"><span>天色變化</span><button type="button" id="wxSkyBtn" class="switch" aria-label="天色變化"></button></div>
@@ -2230,10 +2232,53 @@ if (!cars.length || !userMarker) return;
             }
             return followDelayState.value;
         }
+        /* SLOW-START */
+        // ===== 【新增】跟車模式：接近平交道時減速 =====
+        // 作法：減速期間累積「落後秒數」，estimateTrainPos 用「現在時間 − 落後秒數」推算位置，
+        //       通過後恢復原速、不追回，所以之後的到站與離站畫面也會一起晚同樣秒數（不會瞬間跳位）。
+        // 只影響跟車畫面，不影響車次辨識與誤點資料。
+        // --- 以後要調整，改下面這幾個數字 ---
+        const SLOW_RATIO = 0.10;      // 減速比例：0.10 = 慢 10%
+        const SLOW_AHEAD_M = 200;     // 車頭前方幾公尺開始減速
+        const SLOW_BEHIND_M = 150;    // 通過後幾公尺內仍減速（讓整列車通過）
+        const SLOW_EASE_SEC = 1.5;    // 漸進減速／恢復的秒數，避免頓一下
+        const SLOW_MAX_LAG_SEC = 60;  // 累積落後上限（秒）。每個平交道約累積 1～2 秒
+        // 其他會造成「畫面比實車早」的地方（之後要修可從這裡找）：
+        //   estimateTrainPos：nowMin > dep 就立刻離站
+        //   runProfile：時間寬裕時用 CRUISE_KMH_* 跑完、提早到站等待
+        //   followDelay：誤點增加時每分鐘只套用 0.5 分
+        let slowState = { no: null, lag: 0, factor: 0, at: 0 };
+        const followLagSec = no => (slowState.no === no ? slowState.lag : 0);
+        // 前方 SLOW_AHEAD_M 或後方 SLOW_BEHIND_M 內、且大致在行進方向上的平交道
+        function nearCrossing(fp) {
+            const list = (window.__crossingList && window.__crossingList()) || [];
+            const mLat = 111320, mLng = 111320 * Math.cos(fp.lat * Math.PI / 180);
+            return list.some(([lon, lat]) => {
+                const e = (lon - fp.lng) * mLng, n = (lat - fp.lat) * mLat, d = Math.hypot(e, n);
+                if (d > Math.max(SLOW_AHEAD_M, SLOW_BEHIND_M)) return false;
+                if (d < 30) return true;
+                const cos = Math.cos(Math.atan2(e, n) - fp.heading * Math.PI / 180);
+                return (cos > 0.87 && d <= SLOW_AHEAD_M) || (cos < -0.87 && d <= SLOW_BEHIND_M);
+            });
+        }
+        // 每個畫面呼叫一次
+        function updateCrossingSlow(no, fp) {
+            const now = Date.now();
+            if (slowState.no !== no) slowState = { no, lag: 0, factor: 0, at: now };
+            const dt = Math.min(1, (now - slowState.at) / 1000); // 切到背景太久時不一次累積
+            slowState.at = now;
+            if (fp.seg.includes('停靠中')) { slowState.factor = 0; return; } // 停站不累積
+            const target = fp.heading != null && nearCrossing(fp) ? 1 : 0;
+            const step = dt / SLOW_EASE_SEC;
+            slowState.factor += Math.max(-step, Math.min(step, target - slowState.factor));
+            slowState.lag = Math.min(SLOW_MAX_LAG_SEC, slowState.lag + SLOW_RATIO * slowState.factor * dt);
+        }
+        /* SLOW-END */
         // 跟車位置推算：時刻表+誤點判斷停靠/區間，runProfile加減速曲線
         // 跟車位置推算：時刻表+誤點、加減速曲線、早到等月台
         function estimateTrainPos(t, onTrack = false) {
-            const now = new Date();
+            // 【修改】跟車畫面扣掉平交道減速累積的秒數
+            const now = new Date(Date.now() - (onTrack ? followLagSec(t.trainNo) * 1000 : 0));
             const rawMin = now.getHours()*60 + now.getMinutes() + (now.getSeconds() + now.getMilliseconds()/1000)/60;
             const nowMin = t.stops.length ? trainNowMin(t, rawMin) : rawMin;
             const lv = traLiveDelays[t.trainNo] || {};
@@ -3806,6 +3851,199 @@ if (this.lamps) this.lamps.visible = lampOn;
                     if (typeof THREE === 'undefined' || !map || map.getLayer('train-3d')) return;
                     try { map.addLayer(train3dLayer); } catch(e) {}
                 };
+                // 【新增】平交道圖示 ------------------------------------------------
+                // 資料：OpenStreetMap 台鐵路線上的 railway=level_crossing，抓到後快取 30 天
+                let crossingData = null, crossingLoading = false, crossingTries = 0;
+                let crossingOn = true;
+                try { crossingOn = localStorage.getItem('crossing_on') !== '0'; } catch (e) {}
+                // 雙軌的同一路口會有多個點，約 40 公尺內合併成一個
+                const mergeCrossings = pts => {
+                    const kept = [];
+                    pts.forEach(([lon, lat]) => {
+                        if (!kept.some(([x, y]) => Math.abs(x - lon) < 0.0004 && Math.abs(y - lat) < 0.00036)) kept.push([lon, lat]);
+                    });
+                    return kept;
+                };
+                const crossingGeoJSON = () => ({ type: 'FeatureCollection', features: (crossingData || []).map(c => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c } })) });
+                async function loadCrossings() {
+                    if (crossingData || crossingLoading) return;
+                    try {
+                        const c = JSON.parse(localStorage.getItem('osm_crossing_v1') || 'null');
+                        if (c && Date.now() - c.t < 30 * 86400000) { crossingData = c.d; updateCrossingLayer(); return; }
+                    } catch (e) {}
+                    crossingLoading = true;
+                    try {
+                        const q = '[out:json][timeout:60];way["railway"="rail"]["highspeed"!="yes"](21.8,119.8,25.4,122.1)->.w;node(w.w)["railway"="level_crossing"];out;';
+                        const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+                        if (!r.ok) throw new Error(r.status);
+                        const j = await r.json();
+                        const pts = mergeCrossings((j.elements || []).map(n => [n.lon, n.lat]));
+                        if (!pts.length) throw new Error('empty');
+                        crossingData = pts;
+                        try { localStorage.setItem('osm_crossing_v1', JSON.stringify({ t: Date.now(), d: pts })); } catch (e) {}
+                        updateCrossingLayer();
+                    } catch (e) {
+                        console.warn('平交道資料載入失敗', e);
+                        if (++crossingTries < 3) setTimeout(loadCrossings, 30000); // 伺服器忙碌時稍後重試
+                    } finally { crossingLoading = false; }
+                }
+                // 【新增】讓跟車減速取得平交道清單（圖示關閉時仍有效）
+window.__crossingList = () => crossingData;
+function updateCrossingLayer() {
+                    const src = map.getSource('crossings');
+                    if (src) src.setData(crossingGeoJSON());
+                }
+                // 圖示：黃底紅框圓形 + 黑色叉號
+                function crossingIcon() {
+                    const c = document.createElement('canvas'); c.width = c.height = 64;
+                    const x = c.getContext('2d');
+                    x.beginPath(); x.arc(32, 32, 28, 0, Math.PI * 2);
+                    x.fillStyle = '#ffd21f'; x.fill(); x.lineWidth = 6; x.strokeStyle = '#d4202e'; x.stroke();
+                    x.beginPath(); x.moveTo(19, 19); x.lineTo(45, 45); x.moveTo(45, 19); x.lineTo(19, 45);
+                    x.lineWidth = 8; x.lineCap = 'round'; x.strokeStyle = '#1c232c'; x.stroke();
+                    return x.getImageData(0, 0, 64, 64);
+                }
+                // ===== 【新增】軌道兩側號誌＋柵欄 =====
+                // 2.5D：立體燈柱與升降柵欄；平面：俯視圖示；縮小時(zoom<15)只顯示叉號
+                // --- 可調整（公尺，配合放大的 3D 列車）---
+                const XG = { side: 10, half: 8, postH: 13, armH: 5, zoom: 15, ahead: 300, behind: 150 };
+                const xgBearing = new Map(), xgAngle = new Map();
+                // 由軌道線型找平交道處的軌道方向（北=0，順時針，弧度）
+                function trackBearing([lon, lat]) {
+                    const key = lon + ',' + lat;
+                    if (xgBearing.has(key)) return xgBearing.get(key);
+                    const k = Math.cos(lat * Math.PI / 180) * 111320;
+                    let best = 60, brg = null;
+                    for (const seg of trackSegments) for (let i = 1; i < seg.length; i++) {
+                        const a = seg[i - 1], b = seg[i];
+                        if (Math.abs(a[0] - lat) > 0.02 || Math.abs(a[1] - lon) > 0.02) continue;
+                        const ax = (a[1] - lon) * k, ay = (a[0] - lat) * 111320;
+                        const dx = (b[1] - a[1]) * k, dy = (b[0] - a[0]) * 111320;
+                        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+                        const d = Math.hypot(ax + dx * t, ay + dy * t);
+                        if (d < best) { best = d; brg = Math.atan2(dx, dy); }
+                    }
+                    if (brg !== null) xgBearing.set(key, brg);
+                    return brg;
+                }
+                // 在軌道座標(沿軌道 u、垂直軌道 v)畫一個方塊
+                function xgBox(out, [lon, lat], brg, u, v, su, sv, base, h, color) {
+                    const k = Math.cos(lat * Math.PI / 180) * 111320, sin = Math.sin(brg), cos = Math.cos(brg);
+                    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([i, j]) => {
+                        const a = u + i * su / 2, c = v + j * sv / 2;
+                        return [lon + (a * sin + c * cos) / k, lat + (a * cos - c * sin) / 111320];
+                    });
+                    out.push({ type: 'Feature', properties: { b: base, h, c: color }, geometry: { type: 'Polygon', coordinates: [ring] } });
+                }
+                // angle：柵欄角度(度)，0=放下、80=升起
+                function xgModel(out, pt, brg, angle, blink) {
+                    const rad = angle * Math.PI / 180, lit = '#ff1a1a', dim = '#5a1010';
+                    for (const s of [-1, 1]) { // 軌道兩側
+                        const u = -s * XG.half, v = s * XG.side;
+                        xgBox(out, pt, brg, u, v, 1.6, 1.6, 0, XG.postH, '#f2c318');
+                        xgBox(out, pt, brg, u, v, 6, 1.2, XG.postH - 4, XG.postH - 1.8, '#1c232c');
+                        xgBox(out, pt, brg, u - 1.6, v, 1.8, 1.8, XG.postH - 3.8, XG.postH - 2, blink === 1 ? lit : dim);
+                        xgBox(out, pt, brg, u + 1.6, v, 1.8, 1.8, XG.postH - 3.8, XG.postH - 2, blink === 2 ? lit : dim);
+                        xgBox(out, pt, brg, u, v, 4.5, 0.8, XG.postH, XG.postH + 1.2, '#d4202e');
+                        const n = 8, len = XG.half * 1.8;
+                        for (let i = 0; i < n; i++) { // 柵欄臂分段，依角度墊高
+                            const r = len * (i + 0.5) / n, z = XG.armH + r * Math.sin(rad);
+                            xgBox(out, pt, brg, u + s * r * Math.cos(rad), v, Math.max(0.9, len / n * Math.cos(rad)), 0.9, z, z + 1.2, i % 2 ? '#ffffff' : '#d4202e');
+                        }
+                    }
+                }
+                // 俯視圖示：軌道方向朝上
+                function xgFlatIcon(down, blink) {
+                    const c = document.createElement('canvas'); c.width = c.height = 96;
+                    const x = c.getContext('2d');
+                    for (const s of [-1, 1]) {
+                        const px = 48 + s * 26, py = 48 + s * 24, end = py - s * (down ? 46 : 12);
+                        x.lineCap = 'butt';
+                        x.setLineDash([]); x.lineWidth = 9; x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(px, py); x.lineTo(px, end); x.stroke();
+                        x.setLineDash([7, 7]); x.strokeStyle = '#d4202e'; x.beginPath(); x.moveTo(px, py); x.lineTo(px, end); x.stroke();
+                        x.setLineDash([]); x.fillStyle = '#1c232c'; x.fillRect(px - 13, py - 7, 26, 14);
+                        [-1, 1].forEach((d, i) => { x.fillStyle = blink === i + 1 ? '#ff2a2a' : '#6b1d1d'; x.beginPath(); x.arc(px + d * 6, py, 5, 0, 7); x.fill(); });
+                    }
+                    return x.getImageData(0, 0, 96, 96);
+                }
+                // 目前列車位置：跟車中用推估位置；已鎖定搭乘車次時用自己的定位
+                function xgTrain() {
+                    if (followTrainNo && followTrainPos) return followTrainPos;
+                    let locked = null;
+    try { locked = trainEngine.getState().lockedTrainNo; } catch (e) {}
+    if (locked && currentLat != null) return { lat: currentLat, lng: currentLng, heading: null };
+                    return null;
+                }
+                function xgNear([lon, lat], tr) {
+                    if (!tr) return false;
+                    const e = (lon - tr.lng) * 111320 * Math.cos(tr.lat * Math.PI / 180), n = (lat - tr.lat) * 111320, d = Math.hypot(e, n);
+                    if (tr.heading == null || d < 30) return d <= XG.ahead;
+                    const cos = Math.cos(Math.atan2(e, n) - tr.heading * Math.PI / 180);
+                    return d <= (cos >= 0 ? XG.ahead : XG.behind);
+                }
+                let xgLast = '';
+                function xgTick() {
+                    if (!map.getLayer('crossings-3d')) return;
+                    const tilted = map.getPitch() > 20, z = map.getZoom(), close = z >= XG.zoom;
+                    const show = (id, on) => { const v = on && crossingOn ? 'visible' : 'none'; if (map.getLayoutProperty(id, 'visibility') !== v) map.setLayoutProperty(id, 'visibility', v); };
+                    show('crossings', !close); show('crossings-3d', close && tilted); show('crossings-flat', close && !tilted);
+                    if (!close || !crossingOn || !crossingData) return;
+                    if (!trackSegments.length) { loadTrackShapes(); return; }
+                    const c = map.getCenter(), tr = xgTrain(), now = Date.now();
+                    const blink = Math.floor(now / 500) % 2 + 1, boxes = [], icons = [];
+                    for (const pt of crossingData) {
+                        if (Math.abs(pt[0] - c.lng) > 0.012 || Math.abs(pt[1] - c.lat) > 0.012) continue; // 只畫畫面附近
+                        const brg = trackBearing(pt);
+                        if (brg === null) continue;
+                        const key = pt.join(), near = xgNear(pt, tr);
+                        let a = xgAngle.has(key) ? xgAngle.get(key) : 80;
+                        a = near ? Math.max(0, a - 8) : Math.min(80, a + 8); // 約 1 秒放下／升起
+                        xgAngle.set(key, a);
+                        if (tilted) xgModel(boxes, pt, brg, a, near ? blink : 0);
+                        else icons.push({ type: 'Feature', properties: { r: brg * 180 / Math.PI, i: near ? 'xg-down' + blink : 'xg-up' }, geometry: { type: 'Point', coordinates: pt } });
+                    }
+                    const data = tilted ? boxes : icons, sig = JSON.stringify(data.map(f => [f.properties, f.geometry.coordinates]));
+                    if (sig === xgLast) return; // 沒變化就不重畫
+                    xgLast = sig;
+                    map.getSource(tilted ? 'crossings-3d' : 'crossings-flat').setData({ type: 'FeatureCollection', features: data });
+                }
+                function ensureCrossingDetail() {
+                    const empty = { type: 'FeatureCollection', features: [] }, before = map.getLayer('train-3d') ? 'train-3d' : undefined;
+                    [['xg-up', false, 0], ['xg-down1', true, 1], ['xg-down2', true, 2]].forEach(([id, down, b]) => { if (!map.hasImage(id)) map.addImage(id, xgFlatIcon(down, b), { pixelRatio: 2 }); });
+                    for (const id of ['crossings-3d', 'crossings-flat']) if (!map.getSource(id)) { map.addSource(id, { type: 'geojson', data: empty }); xgLast = ''; }
+                    if (!map.getLayer('crossings-3d')) map.addLayer({ id: 'crossings-3d', type: 'fill-extrusion', source: 'crossings-3d',
+                        paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } }, before);
+                    if (!map.getLayer('crossings-flat')) map.addLayer({ id: 'crossings-flat', type: 'symbol', source: 'crossings-flat',
+                        layout: { 'icon-image': ['get', 'i'], 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
+                            'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1.4] } }, before);
+                    clearInterval(window.__crossingTimer);
+                    window.__crossingTimer = setInterval(xgTick, 100);
+                }
+                function ensureCrossingLayer() {
+                    if (!map.hasImage('level-crossing')) map.addImage('level-crossing', crossingIcon(), { pixelRatio: 2 });
+                    if (!map.getSource('crossings')) map.addSource('crossings', { type: 'geojson', data: crossingGeoJSON() });
+                    if (!map.getLayer('crossings')) map.addLayer({
+                        id: 'crossings', type: 'symbol', source: 'crossings',
+                        minzoom: 12, // 縮太遠時不顯示，避免整片都是圖示
+                        layout: {
+                            'icon-image': 'level-crossing',
+                            'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.45, 16, 0.9],
+                            'icon-allow-overlap': true,
+                            'visibility': crossingOn ? 'visible' : 'none'
+                        }
+                    }, map.getLayer('train-3d') ? 'train-3d' : undefined);
+                    ensureCrossingDetail(); // 【新增】兩側號誌與柵欄
+                    loadCrossings();
+                }
+                const crossingBtn = document.getElementById('crossingBtn');
+                crossingBtn.classList.toggle('on', crossingOn);
+                crossingBtn.onclick = () => {
+                    crossingOn = !crossingOn;
+                    crossingBtn.classList.toggle('on', crossingOn);
+                    try { localStorage.setItem('crossing_on', crossingOn ? '1' : '0'); } catch (e) {}
+                    if (map.getLayer('crossings')) map.setLayoutProperty('crossings', 'visibility', crossingOn ? 'visible' : 'none');
+                };
+
                 const ensureOverlayLayers = () => {
                     if (!map.getSource('accuracy')) {
                         map.addSource('accuracy', { type: 'geojson', data: { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[]] } } });
@@ -3828,6 +4066,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     }
                     updateAccuracyGeoJSON();
                     updatePathGeoJSON();
+                    ensureCrossingLayer(); // 【新增】平交道
                 };
                 map.on('load', () => {
                     mapLoaded = true;
@@ -5387,6 +5626,7 @@ if (this.lamps) this.lamps.visible = lampOn;
                     const fp = estimateTrainPos(ft2, true);
                     if (fp && fp.running) {
                         followTrainPos = fp;
+                    updateCrossingSlow(followTrainNo, fp); // 【新增】平交道減速
                         updateMapTrainTag(fp.delay, followTrainNo);
                         const stopped = fp.seg.includes('停靠中');
                         const label = stopped ? '停靠：' + fp.seg.replace('停靠中','') + '站 月台' : fp.seg;
