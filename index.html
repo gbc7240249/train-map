@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1240</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1241</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2264,6 +2264,24 @@ if (!cars.length || !userMarker) return;
                 return (cos > 0.87 && d <= SLOW_AHEAD_M) || (cos < -0.87 && d <= SLOW_BEHIND_M);
             });
         }
+        // 通過站：全台車站中，這班車時刻表沒列的站（全部車種適用）
+        let passCache = { t: null, n: 0, list: [] };
+        function nearPassStation(no, fp) {
+            const t = traTimetables.find(x => x.trainNo === no);
+            if (!t) return false;
+            if (passCache.t !== t || passCache.n !== traStations.length) {
+                const stop = new Set(t.stops.map(x => String(x.stationId)));
+                passCache = { t, n: traStations.length, list: traStations.filter(x => !stop.has(String(x.id))) };
+            }
+            const mLat = 111320, mLng = 111320 * Math.cos(fp.lat * Math.PI / 180);
+            return passCache.list.some(st => {
+                const e = (st.lng - fp.lng) * mLng, n = (st.lat - fp.lat) * mLat, d = Math.hypot(e, n);
+                if (d > Math.max(SLOW_AHEAD_M, SLOW_BEHIND_M)) return false;
+                if (d < 60) return true;
+                const cos = Math.cos(Math.atan2(e, n) - fp.heading * Math.PI / 180);
+                return (cos > 0.87 && d <= SLOW_AHEAD_M) || (cos < -0.87 && d <= SLOW_BEHIND_M);
+            });
+        }
         // 每個畫面呼叫一次
         function updateCrossingSlow(no, fp) {
             const now = Date.now();
@@ -2271,7 +2289,7 @@ if (!cars.length || !userMarker) return;
             const dt = Math.min(1, (now - slowState.at) / 1000); // 切到背景太久時不一次累積
             slowState.at = now;
             if (fp.seg.includes('停靠中')) { slowState.factor = 0; return; } // 停站不累積
-            const target = fp.heading != null && nearCrossing(fp) ? 1 : 0;
+            const target = fp.heading != null && (nearCrossing(fp) || nearPassStation(no, fp)) ? 1 : 0; // 同時遇到也只減一次
             const step = dt / SLOW_EASE_SEC;
             slowState.factor += Math.max(-step, Math.min(step, target - slowState.factor));
             slowState.lag = Math.min(SLOW_MAX_LAG_SEC, slowState.lag + SLOW_RATIO * slowState.factor * dt);
