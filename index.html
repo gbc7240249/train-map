@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1236</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1237</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3893,14 +3893,24 @@ function updateCrossingLayer() {
                     const src = map.getSource('crossings');
                     if (src) src.setData(crossingGeoJSON());
                 }
-                // 圖示：黃底紅框圓形 + 黑色叉號
+                // 【修改】圖示：台灣「遵31」鐵路平交道標誌（白底紅邊叉形牌＋停看聽），簡化繪製
                 function crossingIcon() {
                     const c = document.createElement('canvas'); c.width = c.height = 64;
                     const x = c.getContext('2d');
-                    x.beginPath(); x.arc(32, 32, 28, 0, Math.PI * 2);
-                    x.fillStyle = '#ffd21f'; x.fill(); x.lineWidth = 6; x.strokeStyle = '#d4202e'; x.stroke();
-                    x.beginPath(); x.moveTo(19, 19); x.lineTo(45, 45); x.moveTo(45, 19); x.lineTo(19, 45);
-                    x.lineWidth = 8; x.lineCap = 'round'; x.strokeStyle = '#1c232c'; x.stroke();
+                    // 叉形牌：先畫紅色粗線，再疊白色細線形成紅邊
+                    x.lineCap = 'butt';
+                    for (const [color, width] of [['#d4202e', 14], ['#ffffff', 8]]) {
+                        const d = width === 14 ? 0 : 2; // 白線兩端內縮，保留紅邊
+                        x.strokeStyle = color; x.lineWidth = width; x.beginPath();
+                        x.moveTo(8 + d, 5 + d * 0.6); x.lineTo(56 - d, 35 - d * 0.6);
+                        x.moveTo(56 - d, 5 + d * 0.6); x.lineTo(8 + d, 35 - d * 0.6);
+                        x.stroke();
+                    }
+                    // 停看聽牌：白底紅字黑框
+                    x.fillStyle = '#ffffff'; x.fillRect(6, 39, 52, 23);
+                    x.lineWidth = 2; x.strokeStyle = '#111111'; x.strokeRect(6, 39, 52, 23);
+                    x.fillStyle = '#d4202e'; x.font = 'bold 15px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+                    x.fillText('停看聽', 32, 51);
                     return x.getImageData(0, 0, 64, 64);
                 }
                 // ===== 【新增】軌道兩側號誌＋柵欄 =====
