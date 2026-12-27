@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1231</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1233</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1103,6 +1103,57 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 </div>
             </div>
         </div>
+<!-- 關於 -->
+<style>
+#aboutOpen{width:100%;padding:13px;margin-top:4px;border-radius:14px;border:1px solid #e2e8f0;background:#fff;color:#0f172a;font:inherit;font-weight:700;cursor:pointer}
+#about{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:calc(100vw - 24px);max-width:600px;height:calc(100vh - 24px);height:calc(100dvh - 24px);max-height:none;padding:0;border:0;border-radius:20px;background:#fff;color:#0f172a;line-height:1.6;overflow-y:auto}
+#about::backdrop{background:rgba(0,0,0,.5)}
+#about header{position:sticky;top:0;background:#fff;display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e2e8f0}
+#about header button{border:0;background:none;color:#64748b;font-size:1.3rem;padding:4px 8px;cursor:pointer}
+#about main{padding:4px 18px 18px}
+#about h2{font-size:.95rem;margin:18px 0 8px}
+#about p{margin:0;font-size:.88rem;color:#64748b}
+#about dl{display:grid;grid-template-columns:6.5em 1fr;gap:6px 8px;margin:0;font-size:.88rem}
+#about dt{color:#64748b}#about dd{margin:0}
+#about details{border-top:1px solid #e2e8f0;margin-top:16px}
+#about summary{font-weight:700;font-size:.95rem;padding:12px 0 4px;cursor:pointer}
+#about a{color:#2563eb}
+</style>
+<button type="button" id="aboutOpen"><span style="margin-right:.25em">ⓘ</span> 關於</button>
+<dialog id="about">
+<header><strong>關於</strong><button type="button" id="aboutClose" aria-label="關閉">✕</button></header>
+<main>
+<h2>列車即時偵測 <span id="aboutVer" style="color:var(--sub);font-weight:400"></span></h2>
+<p>作者　Kevin Wang</p>
+<p>© 2026 Kevin Wang　保留所有權利</p>
+<h2>📍 定位精度</h2>
+<dl><dt>目前誤差</dt><dd id="aboutAcc">讀取中…</dd><dt>室外</dt><dd>約 5–20 m</dd><dt>車廂內</dt><dd>可能數十公尺以上</dd><dt>隧道</dt><dd>可能收不到訊號</dd></dl>
+<h2>⚠️ 使用提醒</h2>
+<p>車次與到站提示為推估，請以台鐵現場公告為準。</p>
+<details open><summary>📚 資料來源</summary>
+<dl>
+<dt>時刻與誤點</dt><dd><a href="https://tdx.transportdata.tw/" target="_blank" rel="noopener">交通部 TDX</a></dd>
+<dt>天氣</dt><dd><a href="https://opendata.cwa.gov.tw/" target="_blank" rel="noopener">中央氣象署</a>、<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></dd>
+<dt>地圖</dt><dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者、© <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>、OpenFreeMap</dd>
+<dt>衛星圖</dt><dd>Esri, Maxar, Earthstar Geographics</dd>
+<dt>音樂庫</dt><dd>SoundFreely</dd>
+</dl></details>
+<details><summary>🔒 隱私</summary><p>查詢天氣與地名時，會把目前座標傳給上述服務。</p></details>
+</main>
+</dialog>
+<script>
+(()=>{
+  const d=document.getElementById('about');let timer=null;
+  const tick=()=>{const t=document.getElementById('accuracyDisplay').textContent.replace('誤差：','');
+    document.getElementById('aboutAcc').textContent=t.includes('--')?'尚未定位':t;};
+  document.getElementById('aboutOpen').addEventListener('click',()=>{
+    document.getElementById('aboutVer').textContent=document.getElementById('appVer').textContent;
+    tick();timer=setInterval(tick,1000);d.showModal();});
+  document.getElementById('aboutClose').addEventListener('click',()=>d.close());
+  d.addEventListener('close',()=>clearInterval(timer));
+})();
+</script>
+
 
     </div>
 
