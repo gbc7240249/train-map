@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1245</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1246</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -7047,6 +7047,55 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
       }else stopBell();
     }
   },150);
+})();
+</script>
+<style>
+.sf-player{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sf-player.sf-dragging{transform:scale(.86);box-shadow:0 14px 34px rgba(0,0,0,.45);cursor:grabbing}
+#sfConfirm{position:fixed;inset:0;margin:auto;width:min(300px,86vw);height:fit-content;box-sizing:border-box;padding:22px 18px 16px;border:0;border-radius:18px;background:#fff;color:#0f172a;text-align:center}
+#sfConfirm::backdrop{background:rgba(0,0,0,.5)}
+#sfConfirm p{margin:0 0 18px;font-weight:700}
+#sfConfirm div{display:flex;gap:10px}
+#sfConfirm button{flex:1;padding:11px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;color:#0f172a;font:inherit;cursor:pointer}
+#sfConfirm #sfConfirmOk{background:#dc2626;border-color:#dc2626;color:#fff}
+</style>
+<dialog id="sfConfirm"><p>是否關閉音樂播放器？</p><div><button type="button" id="sfConfirmNo">取消</button><button type="button" id="sfConfirmOk">關閉</button></div></dialog>
+<script>
+// ===== 音樂播放器：長按拖曳、關閉前確認 =====
+(()=>{
+  const box=document.getElementById('sfPlayer'),btn=document.getElementById('sfClose'),dlg=document.getElementById('sfConfirm');
+  const doClose=btn.onclick;
+  btn.onclick=()=>dlg.showModal();
+  document.getElementById('sfConfirmNo').onclick=()=>dlg.close();
+  document.getElementById('sfConfirmOk').onclick=()=>{dlg.close();doClose.call(btn);};
+
+  let pos=null,timer=0,drag=null,start=null;
+  try{pos=JSON.parse(localStorage.getItem('sf_pos'));}catch(_){}
+  // 位置限制在畫面內
+  function place(){
+    if(!pos||box.style.display==='none')return;
+    const w=box.offsetWidth*.8,h=box.offsetHeight*.8;
+    const x=Math.max(4,Math.min(innerWidth-w-4,pos.x)),y=Math.max(4,Math.min(innerHeight-h-4,pos.y));
+    Object.assign(box.style,{left:x+'px',top:y+'px',bottom:'auto',transformOrigin:'top left'});
+  }
+  const end=()=>{clearTimeout(timer);start=null;if(!drag)return;drag=null;box.classList.remove('sf-dragging');
+    try{localStorage.setItem('sf_pos',JSON.stringify(pos));}catch(_){}place();};
+  box.addEventListener('pointerdown',e=>{
+    if(e.target.closest('button,select,input,.sf-dropdown'))return; // 按鈕照常點擊
+    start={x:e.clientX,y:e.clientY};const id=e.pointerId;
+    timer=setTimeout(()=>{
+      const r=box.getBoundingClientRect();drag={dx:start.x-r.left,dy:start.y-r.top};pos={x:r.left,y:r.top};
+      box.classList.add('sf-dragging');place();try{box.setPointerCapture(id);}catch(_){}
+      if(navigator.vibrate)navigator.vibrate(30);
+    },400);
+  });
+  box.addEventListener('pointermove',e=>{
+    if(drag){pos={x:e.clientX-drag.dx,y:e.clientY-drag.dy};place();}
+    else if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)clearTimeout(timer);
+  });
+  box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
+  box.addEventListener('contextmenu',e=>e.preventDefault());
+  addEventListener('resize',place);setInterval(()=>{if(!drag)place();},500);
 })();
 </script>
 </body>
