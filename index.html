@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1237</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1238</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3936,31 +3936,107 @@ function updateCrossingLayer() {
                     if (brg !== null) xgBearing.set(key, brg);
                     return brg;
                 }
-                // 在軌道座標(沿軌道 u、垂直軌道 v)畫一個方塊
-                function xgBox(out, [lon, lat], brg, u, v, su, sv, base, h, color) {
-                    const k = Math.cos(lat * Math.PI / 180) * 111320, sin = Math.sin(brg), cos = Math.cos(brg);
-                    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([i, j]) => {
-                        const a = u + i * su / 2, c = v + j * sv / 2;
-                        return [lon + (a * sin + c * cos) / k, lat + (a * cos - c * sin) / 111320];
-                    });
-                    out.push({ type: 'Feature', properties: { b: base, h, c: color }, geometry: { type: 'Polygon', coordinates: [ring] } });
-                }
-                // angle：柵欄角度(度)，0=放下、80=升起
-                function xgModel(out, pt, brg, angle, blink) {
-                    const rad = angle * Math.PI / 180, lit = '#ff1a1a', dim = '#5a1010';
-                    for (const s of [-1, 1]) { // 軌道兩側
-                        const u = -s * XG.half, v = s * XG.side;
-                        xgBox(out, pt, brg, u, v, 1.6, 1.6, 0, XG.postH, '#f2c318');
-                        xgBox(out, pt, brg, u, v, 6, 1.2, XG.postH - 4, XG.postH - 1.8, '#1c232c');
-                        xgBox(out, pt, brg, u - 1.6, v, 1.8, 1.8, XG.postH - 3.8, XG.postH - 2, blink === 1 ? lit : dim);
-                        xgBox(out, pt, brg, u + 1.6, v, 1.8, 1.8, XG.postH - 3.8, XG.postH - 2, blink === 2 ? lit : dim);
-                        xgBox(out, pt, brg, u, v, 4.5, 0.8, XG.postH, XG.postH + 1.2, '#d4202e');
-                        const n = 8, len = XG.half * 1.8;
-                        for (let i = 0; i < n; i++) { // 柵欄臂分段，依角度墊高
-                            const r = len * (i + 0.5) / n, z = XG.armH + r * Math.sin(rad);
-                            xgBox(out, pt, brg, u + s * r * Math.cos(rad), v, Math.max(0.9, len / n * Math.cos(rad)), 0.9, z, z + 1.2, i % 2 ? '#ffffff' : '#d4202e');
-                        }
+                // 【修改】2.5D 立體標誌（Three.js）：叉形牌＋人字牌＋停看聽＋鐵路平交道直牌，外加長桿柵欄
+                const XG3 = { signH: 20, out: 1.5, barrierIn: 2.5 }; // 標誌高度(公尺)、標誌外移、柵欄內移
+                const xg3 = { items: new Map(), visible: false, origin: null, scene: null, tpl: null, lit: null, dim: null };
+                function xgSignTemplate() {
+                    const g = new THREE.Group(), body = new THREE.Group(); // 模型單位：寬 100、高約 295
+                    const mat = color => new THREE.MeshLambertMaterial({ color });
+                    const red = mat(0x990000), white = mat(0xffffff), dark = mat(0x333333);
+                    const slab = pts => {
+                        const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x - 50, 135 - y)));
+                        const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 7, bevelEnabled: false }), [white, red]);
+                        m.position.z = 4; body.add(m);
+                        pts.forEach((p, i) => { // 紅色粗邊框
+                            const q = pts[(i + 1) % pts.length];
+                            const line = new THREE.LineCurve3(new THREE.Vector3(p[0] - 50, 135 - p[1], 11.2), new THREE.Vector3(q[0] - 50, 135 - q[1], 11.2));
+                            body.add(new THREE.Mesh(new THREE.TubeGeometry(line, 1, 2.6, 8), red));
+                        });
+                    };
+                    slab([[2,4],[12,1],[50,23],[88,1],[98,4],[95,14],[63,32],[95,50],[98,60],[88,63],[50,41],[12,63],[2,60],[5,50],[37,32],[5,14]]);
+                    slab([[2,89],[5,79],[50,53],[95,79],[98,89],[88,92],[50,70],[12,92]]);
+                    const plate = (w, h, y, cw, ch, draw) => {
+                        const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+                        const x = c.getContext('2d');
+                        x.fillStyle = '#fff'; x.fillRect(0, 0, cw, ch); x.strokeStyle = '#111'; x.lineWidth = 10; x.strokeRect(5, 5, cw - 10, ch - 10);
+                        x.textAlign = 'center'; x.textBaseline = 'middle'; draw(x);
+                        const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+                        const face = new THREE.MeshLambertMaterial({ map: tex });
+                        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 8), [dark, dark, dark, dark, face, face]);
+                        m.position.set(0, y, 7); body.add(m);
+                    };
+                    plate(100, 40, 11, 400, 160, x => { x.fillStyle = '#990000'; x.font = 'bold 105px sans-serif'; x.fillText('停看聽', 200, 84); });
+                    plate(46, 96, -64, 184, 384, x => { x.fillStyle = '#111'; x.font = 'bold 66px sans-serif'; [...'鐵路平交道'].forEach((t, i) => x.fillText(t, 92, 58 + i * 74)); });
+                    const post = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 260, 16), white); post.position.set(0, -30, -3); body.add(post);
+                    body.position.y = 160; g.add(body);
+                    // 紅燈：人字牌下方
+                    const bar = new THREE.Mesh(new THREE.BoxGeometry(44, 12, 6), dark); bar.position.set(0, 202, 13); g.add(bar);
+                    for (const i of [0, 1]) {
+                        const lamp = new THREE.Mesh(new THREE.SphereGeometry(8, 12, 10), xg3.dim);
+                        lamp.name = 'lamp' + i; lamp.position.set(i ? 13 : -13, 202, 17); g.add(lamp);
                     }
+                    g.scale.setScalar(XG3.signH / 295);
+                    return g;
+                }
+                function xgBuild(pt, brg) {
+                    const root = new THREE.Group(), arms = [], lamps = [];
+                    const sin = Math.sin(brg), cos = Math.cos(brg);
+                    for (const s of [-1, 1]) { // 軌道兩側
+                        const at = (u, v) => new THREE.Vector3(u * sin + v * cos, 0, -(u * cos - v * sin));
+                        const face = Math.atan2(s * cos, s * sin), u = -s * XG.half;
+                        const sign = xg3.tpl.clone();
+                        sign.position.copy(at(u, s * (XG.side + XG3.out))); sign.rotation.y = face; root.add(sign);
+                        lamps.push([sign.getObjectByName('lamp0'), sign.getObjectByName('lamp1')]);
+                        const pivot = new THREE.Group(), arm = new THREE.Group();
+                        pivot.position.copy(at(u, s * (XG.side - XG3.barrierIn))); pivot.rotation.y = face;
+                        const post = new THREE.Mesh(new THREE.BoxGeometry(1, XG.armH, 1), new THREE.MeshLambertMaterial({ color: 0x555b63 }));
+                        post.position.y = XG.armH / 2; pivot.add(post);
+                        const n = 8, len = XG.half * 1.8;
+                        for (let i = 0; i < n; i++) { // 紅白相接的一支長桿
+                            const seg = new THREE.Mesh(new THREE.BoxGeometry(len / n, 0.8, 0.6), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xffffff : 0xd4202e }));
+                            seg.position.x = len * (i + 0.5) / n; arm.add(seg);
+                        }
+                        arm.position.y = XG.armH; pivot.add(arm); root.add(pivot); arms.push(arm);
+                    }
+                    const o = xg3.origin, k = 111320 * Math.cos(o.lat * Math.PI / 180);
+                    root.position.set((pt[0] - o.lng) * k, 0, -(pt[1] - o.lat) * 111320);
+                    xg3.scene.add(root);
+                    return { root, arms, lamps };
+                }
+                function xg3Layer() {
+                    return {
+                        id: 'crossings-3d', type: 'custom', renderingMode: '3d',
+                        onAdd(m, gl) {
+                            this.camera = new THREE.Camera();
+                            const scene = new THREE.Scene();
+                            scene.add(new THREE.AmbientLight(0xffffff, 2));
+                            const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(1, 2, 1); scene.add(sun);
+                            xg3.scene = scene; xg3.items.clear(); xg3.origin = null;
+                            xg3.lit = new THREE.MeshBasicMaterial({ color: 0xff1a1a });
+                            xg3.dim = new THREE.MeshBasicMaterial({ color: 0x4a1010 });
+                            xg3.tpl = xgSignTemplate();
+                            this.renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+                            this.renderer.autoClear = false;
+                        },
+                        render(gl, matrix) {
+                            if (!xg3.visible || !xg3.origin) return;
+                            const o = maplibregl.MercatorCoordinate.fromLngLat([xg3.origin.lng, xg3.origin.lat], 0);
+                            const k = o.meterInMercatorCoordinateUnits();
+                            const local = new THREE.Matrix4().makeTranslation(o.x, o.y, o.z)
+                                .scale(new THREE.Vector3(k, -k, k)).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+                            this.camera.projectionMatrix = new THREE.Matrix4().fromArray(matrix).multiply(local);
+                            this.renderer.resetState();
+                            this.renderer.render(xg3.scene, this.camera);
+                        }
+                    };
+                }
+                // 更新一個平交道的柵欄角度與紅燈
+                function xg3Update(pt, brg, angle, blink) {
+                    const key = pt.join();
+                    let it = xg3.items.get(key);
+                    if (!it) { it = xgBuild(pt, brg); xg3.items.set(key, it); }
+                    it.arms.forEach(a => { a.rotation.z = angle * Math.PI / 180; });
+                    it.lamps.forEach(pair => pair.forEach((l, i) => { l.material = blink === i + 1 ? xg3.lit : xg3.dim; }));
                 }
                 // 俯視圖示：軌道方向朝上
                 function xgFlatIcon(down, blink) {
@@ -3996,11 +4072,16 @@ function updateCrossingLayer() {
                     if (!map.getLayer('crossings-3d')) return;
                     const tilted = map.getPitch() > 20, z = map.getZoom(), close = z >= XG.zoom;
                     const show = (id, on) => { const v = on && crossingOn ? 'visible' : 'none'; if (map.getLayoutProperty(id, 'visibility') !== v) map.setLayoutProperty(id, 'visibility', v); };
-                    show('crossings', !close); show('crossings-3d', close && tilted); show('crossings-flat', close && !tilted);
+                    show('crossings', !close); xg3.visible = close && tilted && crossingOn; show('crossings-flat', close && !tilted);
+                    if (!xg3.visible) map.triggerRepaint && xgLast === '3d' && (xgLast = '', map.triggerRepaint());
                     if (!close || !crossingOn || !crossingData) return;
                     if (!trackSegments.length) { loadTrackShapes(); return; }
                     const c = map.getCenter(), tr = xgTrain(), now = Date.now();
-                    const blink = Math.floor(now / 500) % 2 + 1, boxes = [], icons = [];
+                    const blink = Math.floor(now / 500) % 2 + 1, icons = [];
+                    // 3D 原點固定在畫面附近；移動太遠時重建
+                    if (tilted && (!xg3.origin || Math.abs(xg3.origin.lng - c.lng) > 0.05 || Math.abs(xg3.origin.lat - c.lat) > 0.05)) {
+                        xg3.items.forEach(it => xg3.scene.remove(it.root)); xg3.items.clear(); xg3.origin = { lng: c.lng, lat: c.lat };
+                    }
                     for (const pt of crossingData) {
                         if (Math.abs(pt[0] - c.lng) > 0.012 || Math.abs(pt[1] - c.lat) > 0.012) continue; // 只畫畫面附近
                         const brg = trackBearing(pt);
@@ -4009,20 +4090,20 @@ function updateCrossingLayer() {
                         let a = xgAngle.has(key) ? xgAngle.get(key) : 80;
                         a = near ? Math.max(0, a - 8) : Math.min(80, a + 8); // 約 1 秒放下／升起
                         xgAngle.set(key, a);
-                        if (tilted) xgModel(boxes, pt, brg, a, near ? blink : 0);
+                        if (tilted) xg3Update(pt, brg, a, near ? blink : 0);
                         else icons.push({ type: 'Feature', properties: { r: brg * 180 / Math.PI, i: near ? 'xg-down' + blink : 'xg-up' }, geometry: { type: 'Point', coordinates: pt } });
                     }
-                    const data = tilted ? boxes : icons, sig = JSON.stringify(data.map(f => [f.properties, f.geometry.coordinates]));
+                    if (tilted) { xgLast = '3d'; map.triggerRepaint(); return; }
+                    const sig = JSON.stringify(icons.map(f => [f.properties, f.geometry.coordinates]));
                     if (sig === xgLast) return; // 沒變化就不重畫
                     xgLast = sig;
-                    map.getSource(tilted ? 'crossings-3d' : 'crossings-flat').setData({ type: 'FeatureCollection', features: data });
+                    map.getSource('crossings-flat').setData({ type: 'FeatureCollection', features: icons });
                 }
                 function ensureCrossingDetail() {
                     const empty = { type: 'FeatureCollection', features: [] }, before = map.getLayer('train-3d') ? 'train-3d' : undefined;
                     [['xg-up', false, 0], ['xg-down1', true, 1], ['xg-down2', true, 2]].forEach(([id, down, b]) => { if (!map.hasImage(id)) map.addImage(id, xgFlatIcon(down, b), { pixelRatio: 2 }); });
-                    for (const id of ['crossings-3d', 'crossings-flat']) if (!map.getSource(id)) { map.addSource(id, { type: 'geojson', data: empty }); xgLast = ''; }
-                    if (!map.getLayer('crossings-3d')) map.addLayer({ id: 'crossings-3d', type: 'fill-extrusion', source: 'crossings-3d',
-                        paint: { 'fill-extrusion-color': ['get', 'c'], 'fill-extrusion-base': ['get', 'b'], 'fill-extrusion-height': ['get', 'h'] } }, before);
+                    for (const id of ['crossings-flat']) if (!map.getSource(id)) { map.addSource(id, { type: 'geojson', data: empty }); xgLast = ''; }
+                    if (!map.getLayer('crossings-3d')) map.addLayer(xg3Layer(), before); // 【修改】改用立體模型
                     if (!map.getLayer('crossings-flat')) map.addLayer({ id: 'crossings-flat', type: 'symbol', source: 'crossings-flat',
                         layout: { 'icon-image': ['get', 'i'], 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true,
                             'icon-size': ['interpolate', ['linear'], ['zoom'], 15, 0.6, 18, 1.4] } }, before);
