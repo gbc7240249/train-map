@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1238</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1239</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -3856,31 +3856,59 @@ if (this.lamps) this.lamps.visible = lampOn;
                 let crossingData = null, crossingLoading = false, crossingTries = 0;
                 let crossingOn = true;
                 try { crossingOn = localStorage.getItem('crossing_on') !== '0'; } catch (e) {}
-                // 雙軌的同一路口會有多個點，約 40 公尺內合併成一個
-                const mergeCrossings = pts => {
-                    const kept = [];
-                    pts.forEach(([lon, lat]) => {
-                        if (!kept.some(([x, y]) => Math.abs(x - lon) < 0.0004 && Math.abs(y - lat) < 0.00036)) kept.push([lon, lat]);
+                // 【新增】平交道篩選（避免站場、廠區通道和多股道重複出現一堆標誌）
+                // 規則：1. 只留一般道路；service / track / living_street 要有路名才留；步道、私人通道不留
+                //       2. 整組至少有一點在正線上（軌道沒有 service 標籤；側線、調車線、機廠線有）
+                //       3. 同一條路橫越多股道 → 併成一處，span = 最外側兩股道距離(公尺)，標誌立在兩端外側
+                // 取捨：鄉間沒有路名的小通道若是真平交道，也會被濾掉；要放寬就改 isPublicRoad
+                const MAIN_ROADS = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|road)(_link)?$/;
+                const isPublicRoad = t => !/^(private|no)$/.test(t.access || '') &&
+                    (MAIN_ROADS.test(t.highway) || (/^(service|track|living_street)$/.test(t.highway) && !!t.name));
+                function filterCrossings(elements) {
+                    const nodes = new Map();
+                    elements.forEach(e => { if (e.type === 'node') nodes.set(e.id, { lon: e.lon, lat: e.lat, road: null, main: false }); });
+                    elements.forEach(w => {
+                        if (w.type !== 'way' || !w.tags) return;
+                        (w.nodes || []).forEach(id => {
+                            const n = nodes.get(id);
+                            if (!n) return;
+                            if (w.tags.railway === 'rail' && !w.tags.service) n.main = true;
+                            if (w.tags.highway && isPublicRoad(w.tags)) n.road = w.tags.name || w.tags.ref || 'way' + w.id;
+                        });
                     });
-                    return kept;
-                };
-                const crossingGeoJSON = () => ({ type: 'FeatureCollection', features: (crossingData || []).map(c => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c } })) });
+                    const dist = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * Math.cos(a.lat * Math.PI / 180), (a.lat - b.lat) * 111320);
+                    let groups = [];
+                    for (const n of nodes.values()) {
+                        if (!n.road) continue;
+                        // 同一路名 150 公尺內、或任兩點 25 公尺內，視為同一個平交道
+                        const hit = groups.filter(g => g.some(m => (m.road === n.road && dist(m, n) < 150) || dist(m, n) < 25));
+                        groups = groups.filter(g => !hit.includes(g));
+                        groups.push([n].concat(...hit));
+                    }
+                    return groups.filter(g => g.some(n => n.main)).map(g => {
+                        let a = g[0], b = g[0], span = 0;
+                        g.forEach(p => g.forEach(q => { const d = dist(p, q); if (d > span) { span = d; a = p; b = q; } }));
+                        return [(a.lon + b.lon) / 2, (a.lat + b.lat) / 2, Math.round(span)];
+                    });
+                }
+                const crossingGeoJSON = () => ({ type: 'FeatureCollection', features: (crossingData || []).map(c => ({ type: 'Feature', geometry: { type: 'Point', coordinates: c.slice(0, 2) } })) });
                 async function loadCrossings() {
                     if (crossingData || crossingLoading) return;
                     try {
-                        const c = JSON.parse(localStorage.getItem('osm_crossing_v1') || 'null');
+                        const c = JSON.parse(localStorage.getItem('osm_crossing_v2') || 'null');
                         if (c && Date.now() - c.t < 30 * 86400000) { crossingData = c.d; updateCrossingLayer(); return; }
                     } catch (e) {}
                     crossingLoading = true;
                     try {
-                        const q = '[out:json][timeout:60];way["railway"="rail"]["highspeed"!="yes"](21.8,119.8,25.4,122.1)->.w;node(w.w)["railway"="level_crossing"];out;';
+                        const q = '[out:json][timeout:60];way["railway"="rail"]["highspeed"!="yes"](21.8,119.8,25.4,122.1)->.w;node(w.w)["railway"="level_crossing"]->.n;.n out;way(bn.n);out body;';
+        // 【修改】除了平交道點，也抓經過這些點的道路與軌道，供 filterCrossings 判斷
                         const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) });
                         if (!r.ok) throw new Error(r.status);
                         const j = await r.json();
-                        const pts = mergeCrossings((j.elements || []).map(n => [n.lon, n.lat]));
+                        const pts = filterCrossings(j.elements || []); // 【修改】套用篩選
                         if (!pts.length) throw new Error('empty');
                         crossingData = pts;
-                        try { localStorage.setItem('osm_crossing_v1', JSON.stringify({ t: Date.now(), d: pts })); } catch (e) {}
+                        try { localStorage.removeItem('osm_crossing_v1'); localStorage.setItem('osm_crossing_v2', JSON.stringify({ t: Date.now(), d: pts })); } catch (e) {}
                         updateCrossingLayer();
                     } catch (e) {
                         console.warn('平交道資料載入失敗', e);
@@ -3981,14 +4009,15 @@ function updateCrossingLayer() {
                 function xgBuild(pt, brg) {
                     const root = new THREE.Group(), arms = [], lamps = [];
                     const sin = Math.sin(brg), cos = Math.cos(brg);
+                    const spread = (pt[2] || 0) / 2; // 【新增】多股道時往外推，立在最外側軌道之外
                     for (const s of [-1, 1]) { // 軌道兩側
                         const at = (u, v) => new THREE.Vector3(u * sin + v * cos, 0, -(u * cos - v * sin));
                         const face = Math.atan2(s * cos, s * sin), u = -s * XG.half;
                         const sign = xg3.tpl.clone();
-                        sign.position.copy(at(u, s * (XG.side + XG3.out))); sign.rotation.y = face; root.add(sign);
+                        sign.position.copy(at(u, s * (spread + XG.side + XG3.out))); sign.rotation.y = face; root.add(sign);
                         lamps.push([sign.getObjectByName('lamp0'), sign.getObjectByName('lamp1')]);
                         const pivot = new THREE.Group(), arm = new THREE.Group();
-                        pivot.position.copy(at(u, s * (XG.side - XG3.barrierIn))); pivot.rotation.y = face;
+                        pivot.position.copy(at(u, s * (spread + XG.side - XG3.barrierIn))); pivot.rotation.y = face;
                         const post = new THREE.Mesh(new THREE.BoxGeometry(1, XG.armH, 1), new THREE.MeshLambertMaterial({ color: 0x555b63 }));
                         post.position.y = XG.armH / 2; pivot.add(post);
                         const n = 8, len = XG.half * 1.8;
@@ -4091,7 +4120,7 @@ function updateCrossingLayer() {
                         a = near ? Math.max(0, a - 8) : Math.min(80, a + 8); // 約 1 秒放下／升起
                         xgAngle.set(key, a);
                         if (tilted) xg3Update(pt, brg, a, near ? blink : 0);
-                        else icons.push({ type: 'Feature', properties: { r: brg * 180 / Math.PI, i: near ? 'xg-down' + blink : 'xg-up' }, geometry: { type: 'Point', coordinates: pt } });
+                        else icons.push({ type: 'Feature', properties: { r: brg * 180 / Math.PI, i: near ? 'xg-down' + blink : 'xg-up' }, geometry: { type: 'Point', coordinates: pt.slice(0, 2) } });
                     }
                     if (tilted) { xgLast = '3d'; map.triggerRepaint(); return; }
                     const sig = JSON.stringify(icons.map(f => [f.properties, f.geometry.coordinates]));
