@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1239</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1240</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2224,7 +2224,8 @@ if (!cars.length || !userMarker) return;
         let followDelayState = null;
         function followDelay(no, target) {
             const now = Date.now(), s = followDelayState;
-            if (!s || s.no !== no || now - s.at > 60000) followDelayState = { no, value: target, at: now };
+            if (!s || s.no !== no) followDelayState = { no, value: target, at: now };
+            else if (now - s.at > 60000) followDelayState = { no, value: Math.min(target, s.value + (now - s.at) / 60000), at: now };
             else {
                 const step = (now - s.at) / 60000 * 0.5;
                 s.value += Math.max(-step, Math.min(step, target - s.value));
@@ -2232,6 +2233,8 @@ if (!cars.length || !userMarker) return;
             }
             return followDelayState.value;
         }
+        // 停靠中的車站：開車時間直接用最新誤點；開出後才收到的誤點不拉回月台
+        let followHold = null; // { no, i, at }
         /* SLOW-START */
         // ===== 【新增】跟車模式：接近平交道時減速 =====
         // 作法：減速期間累積「落後秒數」，estimateTrainPos 用「現在時間 − 落後秒數」推算位置，
@@ -2283,9 +2286,28 @@ if (!cars.length || !userMarker) return;
             const nowMin = t.stops.length ? trainNowMin(t, rawMin) : rawMin;
             const lv = traLiveDelays[t.trainNo] || {};
             const tdxDelay = lv.delayTime || 0;
-            const delay = onTrack ? followDelay(t.trainNo, tdxDelay) : tdxDelay;
+            let delay = onTrack ? followDelay(t.trainNo, tdxDelay) : tdxDelay;
             const stops = t.stops;
             if (!stops.length) return null;
+            const dwellAt = (i, coord, next, dep) => {
+                followHold = { no: t.trainNo, i, at: Date.now() };
+                // 開車前 1 分鐘多更新一次誤點
+                if (dep - nowMin <= 1 && Date.now() - lastLiveBoardFetch > 30000 && !isTdxSyncing) { lastLiveBoardFetch = Date.now(); syncTdxLiveBoard(false); }
+                const tp0 = next ? alongTrackPos(coord, next, 0) : null;
+                return { running:true, lat:tp0?tp0.lat:coord.lat, lng:tp0?tp0.lng:coord.lng, seg:stops[i].stationName+'停靠中', delay: tdxDelay,
+                    heading: tp0 ? tp0.heading : (followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : 0) };
+            };
+            const stationOf = x => x && traStations.find(y => String(y.id) === String(x.stationId));
+            const h = followHold;
+            if (onTrack && h && h.no === t.trainNo && Date.now() - h.at < 120000 && stops[h.i]) {
+                const st = stops[h.i], coord = stationOf(st), sched = st.depMin != null ? st.depMin : st.arrMin;
+                const hd = Math.max(tdxDelay, delay);
+                if (coord && h.i + 1 < stops.length && nowMin <= sched + hd) {
+                    delay = hd; followDelayState.value = hd;
+                    return dwellAt(h.i, coord, stationOf(stops[h.i+1]), sched + hd);
+                }
+                followHold = null; // 已開出
+            }
             const firstDep = (stops[0].depMin != null ? stops[0].depMin : stops[0].arrMin) + delay;
             const lastArr = (stops[stops.length-1].arrMin != null ? stops[stops.length-1].arrMin : stops[stops.length-1].depMin) + delay;
             if (nowMin < firstDep || nowMin > lastArr) return { running:false, firstDep, lastArr, delay: tdxDelay };
@@ -2296,9 +2318,10 @@ if (!cars.length || !userMarker) return;
                 const coord = traStations.find(x => String(x.id) === String(st.stationId));
                 if (!coord) continue;
                 if (nowMin >= arr && nowMin <= dep) {
-                    const next = i+1 < stops.length && traStations.find(x => String(x.id) === String(stops[i+1].stationId));
-                    const tp0 = onTrack && next ? alongTrackPos(coord, next, 0) : null;
-                    return { running:true, lat:tp0?tp0.lat:coord.lat, lng:tp0?tp0.lng:coord.lng, seg:st.stationName+'停靠中', delay: tdxDelay, heading: tp0 ? tp0.heading : (followTrainPos&&followTrainPos.heading!=null?followTrainPos.heading:0) };
+                    const next = i+1 < stops.length && stationOf(stops[i+1]);
+                    if (onTrack) return dwellAt(i, coord, next, dep);
+                    return { running:true, lat:coord.lat, lng:coord.lng, seg:st.stationName+'停靠中', delay: tdxDelay,
+                        heading: followTrainPos && followTrainPos.heading != null ? followTrainPos.heading : 0 };
                 }
                 if (i+1 < stops.length) {
                     const nx = stops[i+1];
@@ -2316,6 +2339,7 @@ if (!cars.length || !userMarker) return;
                             
                         }
                         const tp = onTrack ? alongTrackPos(coord, nc, f) : null;
+                        if (onTrack && f >= 1) followHold = { no: t.trainNo, i: i+1, at: Date.now() }; // 早到，在下一站等
                         return { running:true, lat:tp?tp.lat:coord.lat+(nc.lat-coord.lat)*f, lng:tp?tp.lng:coord.lng+(nc.lng-coord.lng)*f,
                             seg: f >= 1 ? nx.stationName+'停靠中' : st.stationName+' → '+nx.stationName, delay: tdxDelay, heading: tp ? tp.heading : (Math.atan2((nc.lng-coord.lng)*Math.cos(coord.lat*Math.PI/180), nc.lat-coord.lat)*180/Math.PI+360)%360 };
                     }
@@ -2928,7 +2952,7 @@ const glowToggleBtn = document.getElementById('glowToggleBtn');
             const ss = String(now.getSeconds()).padStart(2, '0');
             clockDisplay.textContent = `${hh}:${mm}:${ss}`;
 
-            if (watchId !== null && Date.now() - lastLiveBoardFetch > 45000 && !isTdxSyncing) {
+            if ((watchId !== null || followTrainNo) && Date.now() - lastLiveBoardFetch > 45000 && !isTdxSyncing) {
                 await syncTdxLiveBoard(false);
                 loadTrackShapes();
             }
