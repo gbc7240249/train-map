@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1286 註解版
+列車即時偵測 v1287 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1286 註解版
+列車即時偵測 v1287 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1286 程式碼註解版
+<!-- 列車即時偵測 v1287 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1286</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1287</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -8581,11 +8581,11 @@ function isStation(job) {
   }
   function launch(scene) {
     const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * RADIUS;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 28 + Math.random() * 17; // 【修改】綻放高度降低
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 20 + Math.random() * 12; // 【修改】綻放高度再降低
     const hue = [0, .07, .13, .33, .55, .66, .78, .92][Math.floor(Math.random() * 8)]; // 【修改】每發鮮明顏色隨機
     // 【修改】上升連續光柱：頭亮尾淡，不是光點
     const col = new THREE.Color().setHSL(hue, 1, .78);
-    const LEN = 18;
+    const LEN = 14;
     const geo = new THREE.CylinderGeometry(.16, .5, LEN, 10, 12, true);
     const pa = geo.attributes.position, cols = new Float32Array(pa.count * 3);
     for (let i = 0; i < pa.count; i++) {
