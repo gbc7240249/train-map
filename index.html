@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1277 註解版
+列車即時偵測 v1278 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1277 註解版
+列車即時偵測 v1278 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1277 程式碼註解版
+<!-- 列車即時偵測 v1278 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1277</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1278</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1085,6 +1085,8 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
         <!-- 稻田季節 -->
         <div class="api-panel"><div class="api-panel-title" style="margin-bottom:0"><span>稻田季節</span><select id="riceSeason" style="font:inherit;font-weight:500;padding:4px 8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a">
             <option value="auto">自動（依月份）</option><option value="seedling">秧苗</option><option value="growing">生長</option><option value="heading">結穗</option><option value="golden">金黃</option><option value="fallow">休耕</option></select></div></div>
+        <!-- 【新增】季節：煙火開關 -->
+        <div class="api-panel"><div class="api-panel-title" style="margin-bottom:0"><span>季節 → 煙火</span><button type="button" id="fireworksBtn" class="switch" aria-label="煙火"></button></div></div>
         <!-- 建築貼圖開關（實驗功能） -->
         <div class="api-panel"><div class="api-panel-title"><span>畫質 <small id="gfxNow"></small></span></div><div style="display:flex;gap:8px"><button type="button" class="seg-gfx" data-gfx="auto">自動</button><button type="button" class="seg-gfx" data-gfx="high">高</button><button type="button" class="seg-gfx" data-gfx="mid">中</button><button type="button" class="seg-gfx" data-gfx="low">低</button></div></div>
         <style>.seg-gfx{flex:1;padding:8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-weight:600}.seg-gfx.selected{background:#2563eb;border-color:#2563eb;color:#fff}</style>
@@ -2762,6 +2764,7 @@ modelSel.add(new Option('聖誕老人', '__santa')); // 【修改】聖誕老人
                 try { localStorage.setItem('train_model_mode', trainModelMode); } catch (e) {}
                 // 剛選擇聖誕老人時自動切下雪，之後使用者可自己調回來
                 if (window.__wxSnowForSanta) window.__wxSnowForSanta();
+                if (window.__fireworksOnForSanta) window.__fireworksOnForSanta(); // 【新增】選聖誕老人煙火預設打開
                 window.__loadSantaModel().catch(() => {});
             } else {
                 trainModelMode = 'normal';
@@ -8516,6 +8519,113 @@ function isStation(job) {
   const sel = document.getElementById('riceSeason');
   sel.value = localStorage.getItem('rice_season') || 'auto';
   sel.addEventListener('change', () => localStorage.setItem('rice_season', sel.value));
+})();
+</script>
+<script>
+// =====================================================================
+// 【新增】季節煙火：列車方圓 300 公尺內隨機升空綻放，每 5~10 秒一發、同時最多 3 發
+// 輕量 GPU 粒子（每發約 170 個光點），只在 2.5D 顯示，平面不顯示
+// =====================================================================
+(() => {
+  let on = localStorage.getItem('fireworks_on') === '1';
+  const btn = document.getElementById('fireworksBtn');
+  const syncBtn = () => { if (btn) btn.classList.toggle('on', on); };
+  syncBtn();
+  if (btn) btn.addEventListener('click', () => {
+    on = !on;
+    try { localStorage.setItem('fireworks_on', on ? '1' : '0'); } catch (e) {}
+    syncBtn();
+    if (!on) clearAll();
+  });
+  // 選聖誕老人時預設打開（使用者之後可自己關）
+  window.__fireworksOnForSanta = () => {
+    on = true;
+    try { localStorage.setItem('fireworks_on', '1'); } catch (e) {}
+    syncBtn();
+  };
+  const RADIUS = 300, MAX = 3, N = 170;
+  let items = [], nextAt = Date.now() + 1500, last = performance.now();
+  function clearAll() {
+    items.forEach(it => { if (it.points.parent) it.points.parent.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose(); });
+    items = [];
+  }
+  function launch(scene) {
+    const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * RADIUS;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 55 + Math.random() * 40;
+    const hue = Math.random();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([x, 0, z], 3));
+    const col = new THREE.Color().setHSL(hue, 1, .78);
+    const mat = new THREE.PointsMaterial({ color: col, size: 2.6, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    scene.add(points);
+    items.push({ kind: 'shell', points, x, z, h, y: 0, vy: h / 1.15, hue });
+  }
+  function explode(scene, sh) {
+    const pos = new Float32Array(N * 3), vel = new Float32Array(N * 3), cols = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      pos[i * 3] = sh.x; pos[i * 3 + 1] = sh.h; pos[i * 3 + 2] = sh.z;
+      const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+      const sp = 11 + Math.pow(Math.random(), .6) * 17;
+      vel[i * 3] = Math.sin(ph) * Math.cos(th) * sp;
+      vel[i * 3 + 1] = Math.cos(ph) * sp;
+      vel[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
+      const c = new THREE.Color().setHSL((sh.hue + (Math.random() * .1 - .05) + 1) % 1, 1, .62 + Math.random() * .18);
+      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    const mat = new THREE.PointsMaterial({ size: 2.4, vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false });
+    const points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    scene.add(points);
+    items.push({ kind: 'burst', points, vel, life: 1, decay: 1 / (1.7 + Math.random() * .8) });
+  }
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(.08, (now - last) / 1000); last = now;
+    const layer = window.__train3dLayer;
+    // 平面不顯示；關閉或切平面時清掉
+    if (!on || document.hidden || typeof is25D === 'undefined' || !is25D || !layer || !layer.scene) {
+      if (items.length) clearAll();
+      return;
+    }
+    const scene = layer.scene;
+    if (Date.now() >= nextAt) {
+      if (items.length < MAX) launch(scene);
+      nextAt = Date.now() + 5000 + Math.random() * 5000; // 每 5~10 秒一發
+    }
+    items = items.filter(it => {
+      if (it.points.parent !== scene) scene.add(it.points); // 圖層重建後重新掛回
+      if (it.kind === 'shell') {
+        it.y += it.vy * dt;
+        it.points.geometry.attributes.position.setY(0, it.y);
+        it.points.geometry.attributes.position.needsUpdate = true;
+        if (it.y >= it.h) {
+          scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
+          explode(scene, it);
+          return false;
+        }
+        return true;
+      }
+      it.life -= it.decay * dt;
+      if (it.life <= 0) {
+        scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
+        return false;
+      }
+      const pos = it.points.geometry.attributes.position;
+      for (let i = 0; i < N; i++) {
+        it.vel[i * 3] *= .992; it.vel[i * 3 + 2] *= .992;
+        it.vel[i * 3 + 1] = it.vel[i * 3 + 1] * .992 - 3.4 * dt;
+        pos.setXYZ(i, pos.getX(i) + it.vel[i * 3] * dt, pos.getY(i) + it.vel[i * 3 + 1] * dt, pos.getZ(i) + it.vel[i * 3 + 2] * dt);
+      }
+      pos.needsUpdate = true;
+      it.points.material.opacity = Math.min(1, it.life * 1.4);
+      return true;
+    });
+    if (window.__map) window.__map.triggerRepaint();
+  }, 50);
 })();
 </script>
 </body>
