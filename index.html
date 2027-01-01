@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1281 註解版
+列車即時偵測 v1282 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1281 註解版
+列車即時偵測 v1282 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1281 程式碼註解版
+<!-- 列車即時偵測 v1282 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1281</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1282</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -8558,10 +8558,18 @@ function isStation(job) {
     const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * RADIUS;
     const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 45 + Math.random() * 30;
     const hue = Math.random();
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute([x, 0, z], 3));
+    // 【修改】上升光束：頭部最亮、光尾往下漸淡
+    const TRAIL = 28, tpos = new Float32Array(TRAIL * 3), tcol = new Float32Array(TRAIL * 3);
     const col = new THREE.Color().setHSL(hue, 1, .78);
-    const mat = new THREE.PointsMaterial({ color: col, size: 6, sizeAttenuation: false, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }); // 【修改】固定像素大小，自訂投影下依距離縮放會算出負值
+    for (let i = 0; i < TRAIL; i++) {
+      tpos[i * 3] = x; tpos[i * 3 + 1] = -i * 1.15; tpos[i * 3 + 2] = z;
+      const f = Math.pow(1 - i / TRAIL, 1.8);
+      tcol[i * 3] = col.r * f; tcol[i * 3 + 1] = col.g * f; tcol[i * 3 + 2] = col.b * f;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(tpos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(tcol, 3));
+    const mat = new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }); // 【修改】固定像素大小，自訂投影下依距離縮放會算出負值
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false; points.renderOrder = 999;
     scene.add(points);
@@ -8572,7 +8580,7 @@ function isStation(job) {
     for (let i = 0; i < N; i++) {
       pos[i * 3] = sh.x; pos[i * 3 + 1] = sh.h; pos[i * 3 + 2] = sh.z;
       const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
-      const sp = 11 + Math.pow(Math.random(), .6) * 17;
+      const sp = 6.5 + Math.pow(Math.random(), .6) * 11; // 【修改】微微向外發散
       vel[i * 3] = Math.sin(ph) * Math.cos(th) * sp;
       vel[i * 3 + 1] = Math.cos(ph) * sp;
       vel[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * sp;
@@ -8586,7 +8594,7 @@ function isStation(job) {
     const points = new THREE.Points(geo, mat);
     points.frustumCulled = false; points.renderOrder = 999;
     scene.add(points);
-    return { kind: 'burst', points, vel, life: 1, decay: 1 / (1.7 + Math.random() * .8) }; // 【修改】回傳給呼叫端加入新清單
+    return { kind: 'burst', points, vel, age: 0, life: 1, decay: 1 / 2.5 }; // 【修改】綻放停留後漸淡，整發約 2.5 秒
   }
   setInterval(() => {
     const now = performance.now(), dt = Math.min(.08, (now - last) / 1000); last = now;
@@ -8606,8 +8614,9 @@ function isStation(job) {
       if (it.points.parent !== scene) scene.add(it.points); // 圖層重建後重新掛回
       if (it.kind === 'shell') {
         it.y += it.vy * dt;
-        it.points.geometry.attributes.position.setY(0, it.y);
-        it.points.geometry.attributes.position.needsUpdate = true;
+        const sp = it.points.geometry.attributes.position;
+        for (let i = 0; i < sp.count; i++) sp.setY(i, it.y - i * 1.15); // 光尾跟著上升
+        sp.needsUpdate = true;
         if (it.y >= it.h) {
           scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
           kept.push(explode(scene, it)); // 【修改】綻放光點加入新清單，不被覆蓋
@@ -8615,6 +8624,7 @@ function isStation(job) {
         }
         kept.push(it); return;
       }
+      it.age += dt;
       it.life -= it.decay * dt;
       if (it.life <= 0) {
         scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
@@ -8622,12 +8632,12 @@ function isStation(job) {
       }
       const pos = it.points.geometry.attributes.position;
       for (let i = 0; i < N; i++) {
-        it.vel[i * 3] *= .992; it.vel[i * 3 + 2] *= .992;
-        it.vel[i * 3 + 1] = it.vel[i * 3 + 1] * .992 - 3.4 * dt;
+        it.vel[i * 3] *= .986; it.vel[i * 3 + 2] *= .986;
+        it.vel[i * 3 + 1] = it.vel[i * 3 + 1] * .986 - 5.2 * dt; // 【修改】光點墜落
         pos.setXYZ(i, pos.getX(i) + it.vel[i * 3] * dt, pos.getY(i) + it.vel[i * 3 + 1] * dt, pos.getZ(i) + it.vel[i * 3 + 2] * dt);
       }
       pos.needsUpdate = true;
-      it.points.material.opacity = Math.min(1, it.life * 1.4);
+      it.points.material.opacity = it.age < .5 ? 1 : Math.max(0, 1 - (it.age - .5) / 2); // 【修改】短暫停留再漸漸變淡
       kept.push(it);
     });
     items = kept;
