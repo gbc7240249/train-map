@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1271 註解版
+列車即時偵測 v1272 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1271 註解版
+列車即時偵測 v1272 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1271 程式碼註解版
+<!-- 列車即時偵測 v1272 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1271</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1272</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -7159,7 +7159,7 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   const XG_AHEAD=250, XG_BEHIND=150, BRAKE_M=30;
   let ctx,loading=null,runBuf,bellBuf,brakeBuf,clicks,bedBuf,run=null,bell=null,k=0,nextAt=0,kmh=0,hist=[],braked='';
   // 【新增】聖誕老人蹄聲：音檔包在 APK 裡，取代列車行駛聲，音量固定、只隨車速提高頻率
-  let hoofAudio=null,hoofFailed=false;
+  let hoofBuf=null,hoofLoading=null,hoof=null,hoofFailed=false;
   const HOOF_VOL=.45;
   const on={xg:localStorage.getItem('snd_xg')!=='0',run:localStorage.getItem('snd_run')!=='0'};
   const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer;
@@ -7196,14 +7196,19 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   function gainNode(v,to){const g=ctx.createGain();g.gain.value=v;g.connect(to||ctx.destination);return g;}
   function stopRun(){if(!run)return;const r=run;run=null;fade(r.master,0,.3);setTimeout(()=>{r.bed.stop();r.master.disconnect();},1500);}
   function loadHoof(){
-    if(hoofAudio||hoofFailed)return;
-    hoofAudio=new Audio('https://xmas.local/hoof-v1.mp3');
-    hoofAudio.loop=true;hoofAudio.preload='auto';hoofAudio.volume=HOOF_VOL;
-    hoofAudio.preservesPitch=false;hoofAudio.mozPreservesPitch=false;hoofAudio.webkitPreservesPitch=false;
-    hoofAudio.addEventListener('error',()=>{hoofFailed=true;console.warn('蹄聲載入失敗，改用列車行駛聲');});
-    hoofAudio.load();
+    if(hoofBuf||hoofLoading||hoofFailed||!ctx)return;
+    hoofLoading=fetch('https://xmas.local/hoof-v1.mp3').then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();})
+      .then(b=>ctx.decodeAudioData(b)).then(b=>{hoofBuf=b;})
+      .catch(e=>{hoofFailed=true;console.warn('蹄聲載入失敗，改用列車行駛聲',e);});
   }
-  function stopHoof(){if(hoofAudio&&!hoofAudio.paused)hoofAudio.pause();}
+  function playHoof(speedKmh){
+    loadHoof();
+    if(!hoofBuf||!ctx||ctx.state!=='running')return;
+    if(!hoof){const master=gainNode(0),src=loop(hoofBuf,master);src.start();hoof={master,src};fade(master,HOOF_VOL,.3);}
+    hoof.master.gain.setTargetAtTime(HOOF_VOL,ctx.currentTime,.3); // 音量固定
+    hoof.src.playbackRate.setTargetAtTime(Math.max(.55,Math.min(1.5,.55+speedKmh/130*.95)),ctx.currentTime,.3); // 只提高頻率
+  }
+  function stopHoof(){if(!hoof)return;const h=hoof;hoof=null;fade(h.master,0,.3);setTimeout(()=>{try{h.src.stop();}catch(e){}h.master.disconnect();},1500);}
   function stopBell(){if(!bell)return;const b=bell;bell=null;fade(b.g,0,.6);setTimeout(()=>{b.src.stop();b.g.disconnect();},3000);}
   function hit(t){const x=ctx.createBufferSource();x.buffer=clicks[k++%clicks.length];x.connect(run.master);x.start(t);}
   function brake(){
@@ -7235,7 +7240,16 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   }
   setInterval(()=>{
     const p=followTrainNo&&followTrainPos&&followTrainPos.running&&!document.hidden?followTrainPos:null;
-    if(!p){hist=[];kmh=0;stopRun();stopHoof();stopBell();if(document.hidden&&ctx&&ctx.state==='running')ctx.suspend();return;}
+    if(!p){
+      hist=[];kmh=0;stopRun();stopBell();
+      // 【新增】自己定位移動中（搭車）且聖誕模式：播蹄聲，頻率跟 GPS 速度
+      const ownKmh=(typeof lastGpsCtx!=='undefined'&&lastGpsCtx.speedKmh!=null&&Date.now()-lastGpsCtx.timestampMs<15000)?lastGpsCtx.speedKmh:0;
+      if(on.run&&!document.hidden&&window.__trainModelMode&&window.__trainModelMode()==='santa'&&!hoofFailed&&ownKmh>=5){
+        if(!ctx||ctx.state!=='running')unlock(); else playHoof(ownKmh);
+      }else stopHoof();
+      if(document.hidden&&ctx&&ctx.state==='running')ctx.suspend();
+      return;
+    }
     if(!on.run){stopRun();stopHoof();} if(!on.xg)stopBell();
     if(!on.run&&!on.xg)return;
     if(!ctx||ctx.state!=='running'){unlock();return;}
@@ -7253,12 +7267,7 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
       else if(santa){
         // 聖誕老人：蹄聲取代列車行駛聲，音量固定，車速越快頻率越高；不播剎車聲
         stopRun();
-        loadHoof();
-        if(hoofAudio){
-          hoofAudio.volume=HOOF_VOL;
-          hoofAudio.playbackRate=Math.max(.55,Math.min(1.5,.55+kmh/130*.95));
-          if(hoofAudio.paused)hoofAudio.play().catch(()=>{});
-        }
+        playHoof(kmh);
       }
       else{
         stopHoof();
@@ -8452,10 +8461,18 @@ function isStation(job) {
         || (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
       map.addLayer({
         id: 'rail-tex', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', minzoom: MIN_ZOOM,
-        filter: ['all', ['match', ['get', 'class'], ['rail'], true, false], ['!=', ['coalesce', ['get', 'brunnel'], ''], 'tunnel']],
+        filter: ['match', ['get', 'class'], ['rail'], true, false], // 【修改】不排除隧道段，路線全程鋪軌道
         layout: { 'line-join': 'round' },
         paint: { 'line-pattern': 'rail-tex', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], ...WIDTH] }
       }, before);
+    }
+    // 【新增】圖層順序校正：軌道要在地面與道路材質之上、建築與列車之下
+    {
+      const ids = map.getStyle().layers.map(l => l.id);
+      const ri = ids.indexOf('rail-tex');
+      const below = Math.max(...ids.map((id, i) => (id.startsWith('ground-') || id.startsWith('road-tex-')) ? i : -1));
+      const before = ['building-3d', 'facades-3d', 'crossings-3d', 'train-3d'].find(n => map.getLayer(n));
+      if (ri >= 0 && ri < below) map.moveLayer('rail-tex', before);
     }
     // 衛星底圖本身看得到鐵軌，不重複鋪
     const vis = is25D && (localStorage.getItem('map_style_25d') || 'light') !== 'satellite' ? 'visible' : 'none';
