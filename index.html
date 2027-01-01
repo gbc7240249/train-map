@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1288 註解版
+列車即時偵測 v1289 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1288 註解版
+列車即時偵測 v1289 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1288 程式碼註解版
+<!-- 列車即時偵測 v1289 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1288</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1289</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -8579,6 +8579,23 @@ function isStation(job) {
     items.forEach(it => { if (it.points.parent) it.points.parent.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose(); });
     items = [];
   }
+  // 【新增】煙火固定在地圖地點，不跟列車／視角移動
+  function trainAnchor() {
+    const pos = (typeof followTrainNo !== 'undefined' && followTrainNo && typeof followTrainPos !== 'undefined' && followTrainPos)
+      ? followTrainPos : { lat: currentLat, lng: currentLng };
+    const layer = window.__train3dLayer;
+    const heading = layer && layer.smoothHeading != null ? layer.smoothHeading : (typeof currentHeading !== 'undefined' ? currentHeading : 0);
+    return { lat: pos.lat, lng: pos.lng, heading };
+  }
+  function worldToLocal(it) {
+    const t = trainAnchor();
+    if (t.lat == null || it.baseLat == null) return { x: it.x, z: it.z };
+    const north = (t.lat - it.baseLat) * 111320;
+    const east = (t.lng - it.baseLng) * 111320 * Math.cos(it.baseLat * Math.PI / 180);
+    const relE = it.anchorE - east, relN = it.anchorN - north;
+    const h = t.heading * Math.PI / 180;
+    return { x: relE * Math.cos(h) - relN * Math.sin(h), z: relE * Math.sin(h) + relN * Math.cos(h) };
+  }
   function launch(scene) {
     const a = -0.26 + Math.random() * (Math.PI + 0.52), d = Math.sqrt(Math.random()) * RADIUS; // 【修改】只放列車前方與左右兩側，避開車尾後方
     const x = Math.cos(a) * d, z = Math.sin(a) * d, h = 20 + Math.random() * 12; // 【修改】綻放高度再降低
@@ -8598,13 +8615,16 @@ function isStation(job) {
     points.frustumCulled = false; points.renderOrder = 999;
     points.position.set(x, -LEN / 2, z);
     scene.add(points);
-    items.push({ kind: 'shell', points, x, z, h, y: 0, vy: h / 1.15, hue, len: LEN });
+    const t = trainAnchor(), hr = t.heading * Math.PI / 180;
+    items.push({ kind: 'shell', points, x, z, h, y: 0, vy: h / 1.15, hue, len: LEN,
+      baseLat: t.lat, baseLng: t.lng,
+      anchorE: x * Math.cos(hr) + z * Math.sin(hr), anchorN: -x * Math.sin(hr) + z * Math.cos(hr) });
   }
   function explode(scene, sh) {
     // 【修改】爆炸發散改光束：每道火花一條短光線，頭亮尾淡
     const pos = new Float32Array(N * 2 * 3), vel = new Float32Array(N * 3), cols = new Float32Array(N * 2 * 3), head = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
-      head[i * 3] = sh.x; head[i * 3 + 1] = sh.h; head[i * 3 + 2] = sh.z;
+      head[i * 3] = 0; head[i * 3 + 1] = sh.h; head[i * 3 + 2] = 0;
       const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
       const sp = 6.5 + Math.pow(Math.random(), .6) * 11; // 微微向外發散
       vel[i * 3] = Math.sin(ph) * Math.cos(th) * sp;
@@ -8613,8 +8633,8 @@ function isStation(job) {
       const c = new THREE.Color().setHSL((sh.hue + (Math.random() * .1 - .05) + 1) % 1, 1, .62 + Math.random() * .18);
       cols[i * 6] = c.r; cols[i * 6 + 1] = c.g; cols[i * 6 + 2] = c.b;
       cols[i * 6 + 3] = c.r * .04; cols[i * 6 + 4] = c.g * .04; cols[i * 6 + 5] = c.b * .04;
-      pos[i * 6] = sh.x; pos[i * 6 + 1] = sh.h; pos[i * 6 + 2] = sh.z;
-      pos[i * 6 + 3] = sh.x; pos[i * 6 + 4] = sh.h; pos[i * 6 + 5] = sh.z;
+      pos[i * 6] = 0; pos[i * 6 + 1] = sh.h; pos[i * 6 + 2] = 0;
+      pos[i * 6 + 3] = 0; pos[i * 6 + 4] = sh.h; pos[i * 6 + 5] = 0;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -8623,7 +8643,9 @@ function isStation(job) {
     const points = new THREE.LineSegments(geo, mat);
     points.frustumCulled = false; points.renderOrder = 999;
     scene.add(points);
-    return { kind: 'burst', points, vel, head, age: 0, life: 1, decay: 1 / 2.5 }; // 綻放停留後漸淡，整發約 2.5 秒
+    const loc = worldToLocal(sh); points.position.set(loc.x, 0, loc.z);
+    return { kind: 'burst', points, vel, head, age: 0, life: 1, decay: 1 / 2.5,
+      baseLat: sh.baseLat, baseLng: sh.baseLng, anchorE: sh.anchorE, anchorN: sh.anchorN, x: sh.x, z: sh.z }; // 綻放停留後漸淡，整發約 2.5 秒
   }
   setInterval(() => {
     const now = performance.now(), dt = Math.min(.08, (now - last) / 1000); last = now;
@@ -8643,7 +8665,8 @@ function isStation(job) {
       if (it.points.parent !== scene) scene.add(it.points); // 圖層重建後重新掛回
       if (it.kind === 'shell') {
         it.y += it.vy * dt;
-        it.points.position.y = it.y - it.len / 2; // 連續光柱跟著上升
+        const loc = worldToLocal(it); it.x = loc.x; it.z = loc.z;
+        it.points.position.set(loc.x, it.y - it.len / 2, loc.z); // 連續光柱固定地點上升
         if (it.y >= it.h) {
           scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
           kept.push(explode(scene, it)); playFireworkSound(it.x, it.z); // 綻放同時播放爆炸聲
@@ -8653,6 +8676,7 @@ function isStation(job) {
       }
       it.age += dt;
       it.life -= it.decay * dt;
+      const bloc = worldToLocal(it); it.points.position.set(bloc.x, 0, bloc.z); // 綻放固定地點
       if (it.life <= 0) {
         scene.remove(it.points); it.points.geometry.dispose(); it.points.material.dispose();
         return;
