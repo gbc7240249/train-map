@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1269 註解版
+列車即時偵測 v1270 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1269 註解版
+列車即時偵測 v1270 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1269 程式碼註解版
+<!-- 列車即時偵測 v1270 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1269</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1270</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2689,8 +2689,8 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             const inst = window.XmasModels.create();
             const group = inst.group;
             // 原模型相對列車太高太寬，縮到接近列車高度；馴鹿朝 +Z（車頭方向），中心對齊定位點
-            group.scale.setScalar(0.42);
-            group.position.set(0, 0, -4);
+            group.scale.setScalar(0.25);
+            group.position.set(0, 0, -2.5);
             layer.santaMeshes = [];
             group.traverse(o => {
                 if (!o.isMesh) return;
@@ -7102,6 +7102,9 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   const RUN_VOL=.35, BELL_VOL=5.6 /* 原檔偏小聲需放大 */, BRAKE_VOL=.25;
   const XG_AHEAD=250, XG_BEHIND=150, BRAKE_M=30;
   let ctx,loading=null,runBuf,bellBuf,brakeBuf,clicks,bedBuf,run=null,bell=null,k=0,nextAt=0,kmh=0,hist=[],braked='';
+  // 【新增】聖誕老人蹄聲：音檔包在 APK 裡，取代列車行駛聲，音量固定、只隨車速提高頻率
+  let hoofBuf=null,hoofLoading=null,hoof=null,hoofFailed=false;
+  const HOOF_VOL=.45;
   const on={xg:localStorage.getItem('snd_xg')!=='0',run:localStorage.getItem('snd_run')!=='0'};
   const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer;
   function split(buf){
@@ -7125,6 +7128,7 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
     if(ctx.state!=='running'&&!document.hidden)ctx.resume().catch(()=>{});
     if(!loading)loading=Promise.all([RUN,BELL,BRAKE].map(x=>ctx.decodeAudioData(bytes(x)))).then(([r,b,br])=>{
       bellBuf=b;brakeBuf=br;[bedBuf,clicks]=split(r);runBuf=r;}).catch(e=>{loading=null;console.warn('音效載入失敗',e);});
+    if(window.__trainModelMode&&window.__trainModelMode()==='santa')loadHoof();
   }
   document.addEventListener('pointerdown',unlock,true);
   for(const [key,id] of [['xg','xgSndBtn'],['run','runSndBtn']]){
@@ -7135,6 +7139,13 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   function loop(buf,dest){const x=ctx.createBufferSource();x.buffer=buf;x.loop=true;x.connect(dest);return x;}
   function gainNode(v,to){const g=ctx.createGain();g.gain.value=v;g.connect(to||ctx.destination);return g;}
   function stopRun(){if(!run)return;const r=run;run=null;fade(r.master,0,.3);setTimeout(()=>{r.bed.stop();r.master.disconnect();},1500);}
+  function loadHoof(){
+    if(hoofBuf||hoofLoading||hoofFailed||!ctx)return;
+    hoofLoading=fetch('https://xmas.local/hoof-v1.mp3').then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();})
+      .then(b=>ctx.decodeAudioData(b)).then(b=>{hoofBuf=b;})
+      .catch(e=>{hoofFailed=true;console.warn('蹄聲載入失敗，改用列車行駛聲',e);});
+  }
+  function stopHoof(){if(!hoof)return;const h=hoof;hoof=null;fade(h.master,0,.3);setTimeout(()=>{try{h.src.stop();}catch(e){}h.master.disconnect();},1500);}
   function stopBell(){if(!bell)return;const b=bell;bell=null;fade(b.g,0,.6);setTimeout(()=>{b.src.stop();b.g.disconnect();},3000);}
   function hit(t){const x=ctx.createBufferSource();x.buffer=clicks[k++%clicks.length];x.connect(run.master);x.start(t);}
   function brake(){
@@ -7166,8 +7177,8 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   }
   setInterval(()=>{
     const p=followTrainNo&&followTrainPos&&followTrainPos.running&&!document.hidden?followTrainPos:null;
-    if(!p){hist=[];kmh=0;stopRun();stopBell();if(document.hidden&&ctx&&ctx.state==='running')ctx.suspend();return;}
-    if(!on.run)stopRun(); if(!on.xg)stopBell();
+    if(!p){hist=[];kmh=0;stopRun();stopHoof();stopBell();if(document.hidden&&ctx&&ctx.state==='running')ctx.suspend();return;}
+    if(!on.run){stopRun();stopHoof();} if(!on.xg)stopBell();
     if(!on.run&&!on.xg)return;
     if(!ctx||ctx.state!=='running'){unlock();return;}
     if(!runBuf)return;
@@ -7179,8 +7190,20 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
     const h=hist[0];if(now-h.t>=500){const v=getDistanceMeters(h.lat,h.lng,p.lat,p.lng)/(now-h.t)*3600;if(v<200)kmh=v;}
     const moving=!p.seg.includes('停靠中')&&kmh>1;
     if(on.run){
-      if(!moving)stopRun();
+      const santa=window.__trainModelMode&&window.__trainModelMode()==='santa'&&!hoofFailed;
+      if(!moving){stopRun();stopHoof();}
+      else if(santa){
+        // 聖誕老人：蹄聲取代列車行駛聲，音量固定，車速越快頻率越高；不播剎車聲
+        stopRun();
+        if(!hoofBuf)loadHoof();
+        else{
+          if(!hoof){const master=gainNode(0),src=loop(hoofBuf,master);src.start();hoof={master,src};fade(master,HOOF_VOL,.3);}
+          const rate=Math.max(.55,Math.min(1.5,.55+kmh/130*.95));
+          hoof.src.playbackRate.setTargetAtTime(rate,ctx.currentTime,.3);
+        }
+      }
       else{
+        stopHoof();
         const rate=Math.max(.1,Math.min(1,kmh/100));
         if(!run){const master=gainNode(0),bg=gainNode(0,master),bed=loop(bedBuf,bg);bed.start();run={master,bg,bed};nextAt=ctx.currentTime+.1;fade(master,RUN_VOL,.3);}
         fade(run.bg,.25+.75*(rate-.1)/.9,.3);
