@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1273 註解版
+列車即時偵測 v1274 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1273 註解版
+列車即時偵測 v1274 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1273 程式碼註解版
+<!-- 列車即時偵測 v1274 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1273</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1274</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -4428,6 +4428,19 @@ function updateCrossingLayer() {
                     if (!map.getLayer('train-3d')) window.__addTrain3d && window.__addTrain3d(); if (map.getLayer('train-3d')) map.moveLayer('train-3d');
                     applyStyle25d(); setTimeout(()=>applyStyle25d(),800);
                 });
+                // 【新增】圖層守護：切換日夜／底圖後，每 2 秒檢查自訂圖層是否還在，缺了就補回
+                setInterval(() => {
+                    try {
+                        if (document.hidden || !map.isStyleLoaded() || !map.getSource('openmaptiles')) return;
+                        const need = ['accuracy-fill', 'accuracy-line', 'path-line', 'crossings', 'crossings-3d', 'crossings-flat', 'building-3d', 'train-3d'];
+                        if (need.some(id => !map.getLayer(id))) {
+                            ensureOverlayLayers();
+                            if (!map.getLayer('train-3d')) window.__addTrain3d && window.__addTrain3d();
+                            applyStyle25d();
+                            if (map.getLayer('train-3d')) map.moveLayer('train-3d');
+                        }
+                    } catch (e) {}
+                }, 2000);
                 // 2.5D 樣式：灰階（原廠統一暖灰）／光影加強（依高度分色+每棟微調）／衛星圖（Esri 空拍地面+光影建築）
                 const applyStyle25d = () => {
                     if (!map.getLayer('building-3d')) {
@@ -5970,11 +5983,26 @@ function updateCrossingLayer() {
 
         // ===== 圖層順序：軌道在地名與平交道下面 =====
         function fixRailOrder(m) {
-            if (!m.getLayer('rail-tex')) return;
             const order = () => m.getLayersOrder ? m.getLayersOrder() : m.getStyle().layers.map(l => l.id);
             const above = ['building-3d', 'facades-3d', 'crossings-3d', 'crossings-flat', 'train-3d'];
             let ids = order();
             const anchor = ids.find(id => above.includes(id));
+            // 【新增】地面材質要在道路與軌道下面，道路材質要在軌道下面
+            const idx = id => ids.indexOf(id);
+            ids.filter(id => id.startsWith('ground-')).forEach(id => {
+                const under = ['road-tex-minor', 'road-tex-major', 'rail-tex'].find(x => m.getLayer(x));
+                if (under && idx(id) > idx(under)) { try { m.moveLayer(id, under); } catch (e) {} ids = order(); }
+            });
+            ['road-tex-minor', 'road-tex-major'].forEach(id => {
+                if (!m.getLayer(id)) return;
+                const under = m.getLayer('rail-tex') ? 'rail-tex' : anchor;
+                if (under && idx(id) > idx(under)) { try { m.moveLayer(id, under); } catch (e) {} ids = order(); }
+            });
+            // 路燈／建築貼圖、平交道要在列車下面
+            ['building-3d', 'facades-3d', 'crossings', 'crossings-flat', 'crossings-3d'].forEach(id => {
+                if (m.getLayer(id) && m.getLayer('train-3d') && idx(id) > idx('train-3d')) { try { m.moveLayer(id, 'train-3d'); } catch (e) {} ids = order(); }
+            });
+            if (!m.getLayer('rail-tex')) return;
             if (anchor && ids.indexOf('rail-tex') > ids.indexOf(anchor)) { m.moveLayer('rail-tex', anchor); ids = order(); }
             // 原本在軌道下面的地名、路名搬到軌道上面（仍在建築與立體物件下面）
             ids.slice(0, ids.indexOf('rail-tex')).forEach(id => {
