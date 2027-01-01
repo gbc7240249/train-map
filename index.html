@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1265 註解版
+列車即時偵測 v1269 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1265 註解版
+列車即時偵測 v1269 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1265 程式碼註解版
+<!-- 列車即時偵測 v1269 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1265</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1269</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1001,6 +1001,12 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 <span id="glowOpacityVal" style="font-size:0.8rem; color:#64748b;">30%</span>
             </div>
         </div>
+        <!-- 【新增】列車模型：一般（普通列車）／聖誕老人（模型包在 APK 裡） -->
+        <div class="api-panel">
+<div class="api-panel-title"><span>列車模型</span></div>
+<select id="trainModelModeSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="normal">一般（普通列車）</option><option value="santa">聖誕老人</option></select>
+<div id="trainModelModeStatus" style="font-size:0.8rem;color:#64748b;margin-top:6px;"></div>
+</div>
         <div class="api-panel">
 <div class="api-panel-title"><span>列車外觀</span></div>
 <select id="trainModelSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="">自動（依 TDX 車種）</option></select>
@@ -2668,6 +2674,72 @@ const tagEl = document.getElementById('gmapTrainTag');
 TrainModels.keys.forEach(k => modelSel.add(new Option(k, k)));
 modelSel.value = TrainModels.getManual();
 modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value));
+        // 【新增】列車模型模式：一般（普通列車）／聖誕老人
+        // 聖誕模型檔案包在 APK assets 裡，由 APK 攔截 https://xmas.local/ 供應，不用另外下載；
+        // 網頁版或舊 APK 沒有模型時，維持普通列車並在設定頁提示更新 APK。
+        let trainModelMode = 'normal';
+        try { trainModelMode = localStorage.getItem('train_model_mode') === 'santa' ? 'santa' : 'normal'; } catch (e) {}
+        window.__trainModelMode = () => trainModelMode;
+        const modelModeSel = document.getElementById('trainModelModeSelect');
+        const modelModeStatus = document.getElementById('trainModelModeStatus');
+        const setSantaStatus = t => { if (modelModeStatus) modelModeStatus.textContent = t; };
+        // 把聖誕老人組掛進 3D 圖層場景（圖層重建時會再掛一次）
+        window.__attachSanta = layer => {
+            if (!layer || layer.santaGroup || !window.XmasModels) return;
+            const inst = window.XmasModels.create();
+            const group = inst.group;
+            // 原模型相對列車太高太寬，縮到接近列車高度；馴鹿朝 +Z（車頭方向），中心對齊定位點
+            group.scale.setScalar(0.42);
+            group.position.set(0, 0, -4);
+            layer.santaMeshes = [];
+            group.traverse(o => {
+                if (!o.isMesh) return;
+                o.frustumCulled = false;
+                // 被建築擋住的部分半透明顯示，跟普通列車同一套做法
+                const ghost = o.material.clone();
+                ghost.transparent = true; ghost.opacity = 0.4;
+                ghost.depthFunc = THREE.GreaterDepth; ghost.depthWrite = false;
+                layer.santaMeshes.push({ mesh: o, solid: o.material, ghost });
+            });
+            layer.santa = inst;
+            layer.santaGroup = group;
+            layer.scene.add(group);
+        };
+        let santaLoadPromise = null;
+        window.__loadSantaModel = () => {
+            if (window.XmasModels) return window.XmasModels.ready.then(() => window.__attachSanta(window.__train3dLayer));
+            if (santaLoadPromise) return santaLoadPromise;
+            const bridge = window.AndroidBridge;
+            if (!bridge || typeof bridge.hasXmasModels !== 'function' || !bridge.hasXmasModels()) {
+                setSantaStatus('聖誕老人模型包在 APK 裡，請更新 APK 後使用。');
+                return Promise.reject(new Error('no xmas model in apk'));
+            }
+            setSantaStatus('聖誕老人模型載入中…');
+            santaLoadPromise = new Promise((resolve, reject) => {
+                const sc = document.createElement('script');
+                sc.src = 'https://xmas.local/xmas-models-v1.js';
+                sc.onload = () => window.XmasModels.ready.then(() => {
+                    setSantaStatus('聖誕老人模型已載入。');
+                    window.__attachSanta(window.__train3dLayer);
+                    if (window.__map) window.__map.triggerRepaint();
+                    resolve();
+                }, reject);
+                sc.onerror = () => { santaLoadPromise = null; setSantaStatus('聖誕老人模型載入失敗，請更新 APK。'); reject(new Error('xmas load failed')); };
+                document.head.appendChild(sc);
+            });
+            return santaLoadPromise;
+        };
+        if (modelModeSel) {
+            modelModeSel.value = trainModelMode;
+            modelModeSel.addEventListener('change', () => {
+                trainModelMode = modelModeSel.value === 'santa' ? 'santa' : 'normal';
+                try { localStorage.setItem('train_model_mode', trainModelMode); } catch (e) {}
+                if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
+                else setSantaStatus('');
+                if (window.__map) window.__map.triggerRepaint();
+            });
+            if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
+        }
 const glowToggleBtn = document.getElementById('glowToggleBtn');
         const glowCustomColor = document.getElementById('glowCustomColor');
         function updateTrainGlowUI() {
@@ -3796,6 +3868,10 @@ this.train = train; this.scene.add(train);
                         train.add(this.lamps);
                         /* LAMP-END */
                         rigTrain(this, train); // 【修改】依車廂分組，供彎道彎曲使用
+                        // 【新增】聖誕老人模式：記住圖層供模型掛載，選聖誕時載入 APK 內模型
+                        window.__train3dLayer = this;
+                        if (window.__trainModelMode && window.__trainModelMode() === 'santa' && window.__loadSantaModel)
+                            window.__loadSantaModel().then(() => window.__attachSanta(this)).catch(() => {});
                         this.renderer = new THREE.WebGLRenderer({canvas: map.getCanvas(), context: gl, antialias: true});
                         this.renderer.autoClear = false;
                         this.map = map;
@@ -3912,6 +3988,23 @@ if (this.modelKey !== key) {
 // 【修改】各節車沿軌道彎曲
                         const pos = followTrainNo && followTrainPos ? followTrainPos : { lat: currentLat, lng: currentLng };
                         bendTrain(this, pos.lat, pos.lng, heading);
+                        // 【新增】聖誕老人模式：隱藏普通列車／光影／車燈，顯示聖誕組並依行駛狀態跑動
+                        const santaActive = window.__trainModelMode && window.__trainModelMode() === 'santa' && !!this.santaGroup;
+                        if (this.santaGroup) this.santaGroup.visible = santaActive;
+                        if (santaActive) {
+                            this.rigs.forEach(r => { r.visible = false; });
+                            if (this.glowShell) this.glowShell.visible = false;
+                            if (this.lamps) this.lamps.visible = false;
+                            if (this.headLight) this.headLight.intensity = 0;
+                            const running = followTrainNo && followTrainPos
+                                ? !String(followTrainPos.seg || '').includes('停靠中')
+                                : (typeof lastGpsCtx !== 'undefined' && lastGpsCtx.speedKmh != null && lastGpsCtx.speedKmh >= 5);
+                            this.santa.update(performance.now() / 1000, running);
+                        } else if (this.rigs) {
+                            // 切回一般模式時恢復普通列車各節顯示
+                            const lastIdx = TrainModels.lastIndex(TrainModels.current());
+                            this.rigs.forEach((r, i) => { r.visible = i <= lastIdx; });
+                        }
                         this.renderer.resetState();
                         // 【新增】不再清除深度（原本清除後列車整台蓋在建築上，像浮在空中）
 // 第一遍：只畫「在建築後面」的部分，半透明
@@ -3919,9 +4012,11 @@ const glowOn = this.glowShell && this.glowShell.visible, lampOn = this.lamps && 
 if (this.glowShell) this.glowShell.visible = false;
 if (this.lamps) this.lamps.visible = false;
 this.carMeshes.forEach(m => { m.material = m.userData.ghost; });
+if (santaActive) this.santaMeshes.forEach(p => { p.mesh.material = p.ghost; });
 this.renderer.render(this.scene, this.camera);
 // 第二遍：沒被擋住的部分照常實心畫出
 this.carMeshes.forEach(m => { m.material = m.userData.solid; });
+if (santaActive) this.santaMeshes.forEach(p => { p.mesh.material = p.solid; });
 if (this.glowShell) this.glowShell.visible = glowOn;
 if (this.lamps) this.lamps.visible = lampOn;
                         this.renderer.render(this.scene, this.camera);
