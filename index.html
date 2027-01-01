@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1276 註解版
+列車即時偵測 v1277 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1276 註解版
+列車即時偵測 v1277 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1276 程式碼註解版
+<!-- 列車即時偵測 v1277 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1276</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1277</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -1001,15 +1001,11 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
                 <span id="glowOpacityVal" style="font-size:0.8rem; color:#64748b;">30%</span>
             </div>
         </div>
-        <!-- 【新增】列車模型：一般（普通列車）／聖誕老人（模型包在 APK 裡） -->
-        <div class="api-panel">
-<div class="api-panel-title"><span>列車模型</span></div>
-<select id="trainModelModeSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="normal">一般（普通列車）</option><option value="santa">聖誕老人</option></select>
-<div id="trainModelModeStatus" style="font-size:0.8rem;color:#64748b;margin-top:6px;"></div>
-</div>
+        <!-- 【修改】聖誕老人合併進列車外觀選項，原列車模型選項移除 -->
         <div class="api-panel">
 <div class="api-panel-title"><span>列車外觀</span></div>
 <select id="trainModelSelect" style="width:100%;padding:8px;font-size:1rem;"><option value="">自動（依 TDX 車種）</option></select>
+<div id="trainModelModeStatus" style="font-size:0.8rem;color:#64748b;margin-top:6px;"></div>
 </div>
 <!-- 天氣系統設定 -->
         <!-- 【新增】平交道圖示開關 -->
@@ -2672,15 +2668,13 @@ const tagEl = document.getElementById('gmapTrainTag');
         updateTrainToggleUI();
         const modelSel = document.getElementById('trainModelSelect');
 TrainModels.keys.forEach(k => modelSel.add(new Option(k, k)));
-modelSel.value = TrainModels.getManual();
-modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value));
+modelSel.add(new Option('聖誕老人', '__santa')); // 【修改】聖誕老人合併進列車外觀選項
         // 【新增】列車模型模式：一般（普通列車）／聖誕老人
         // 聖誕模型檔案包在 APK assets 裡，由 APK 攔截 https://xmas.local/ 供應，不用另外下載；
         // 網頁版或舊 APK 沒有模型時，維持普通列車並在設定頁提示更新 APK。
         let trainModelMode = 'normal';
         try { trainModelMode = localStorage.getItem('train_model_mode') === 'santa' ? 'santa' : 'normal'; } catch (e) {}
         window.__trainModelMode = () => trainModelMode;
-        const modelModeSel = document.getElementById('trainModelModeSelect');
         const modelModeStatus = document.getElementById('trainModelModeStatus');
         const setSantaStatus = t => { if (modelModeStatus) modelModeStatus.textContent = t; };
         // 把聖誕老人組掛進 3D 圖層場景（圖層重建時會再掛一次）
@@ -2689,7 +2683,7 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             const inst = window.XmasModels.create();
             const group = inst.group;
             // 原模型相對列車太高太寬，縮到接近列車高度；馴鹿朝 +Z（車頭方向），中心對齊定位點
-            group.scale.setScalar(0.19);
+            group.scale.setScalar(0.1805); // 【修改】聖誕老人再小 5%
             group.position.set(0, 0, -1.9);
             layer.santaMeshes = [];
             group.traverse(o => {
@@ -2760,20 +2754,24 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             });
             return santaLoadPromise;
         };
-        if (modelModeSel) {
-            modelModeSel.value = trainModelMode;
-            modelModeSel.addEventListener('change', () => {
-                trainModelMode = modelModeSel.value === 'santa' ? 'santa' : 'normal';
+        // 【修改】列車外觀選單統一處理：選聖誕老人用聖誕組，選其他回到普通列車並套該外觀
+        modelSel.value = trainModelMode === 'santa' ? '__santa' : TrainModels.getManual();
+        modelSel.addEventListener('change', () => {
+            if (modelSel.value === '__santa') {
+                trainModelMode = 'santa';
                 try { localStorage.setItem('train_model_mode', trainModelMode); } catch (e) {}
-                if (trainModelMode === 'santa') {
-                    // 【新增】剛選擇聖誕老人時自動切下雪，之後使用者可自己調回來
-                    if (window.__wxSnowForSanta) window.__wxSnowForSanta();
-                    window.__loadSantaModel().catch(() => {});
-                } else setSantaStatus('');
-                if (window.__map) window.__map.triggerRepaint();
-            });
-            if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
-        }
+                // 剛選擇聖誕老人時自動切下雪，之後使用者可自己調回來
+                if (window.__wxSnowForSanta) window.__wxSnowForSanta();
+                window.__loadSantaModel().catch(() => {});
+            } else {
+                trainModelMode = 'normal';
+                try { localStorage.setItem('train_model_mode', trainModelMode); } catch (e) {}
+                TrainModels.setManual(modelSel.value);
+                setSantaStatus('');
+            }
+            if (window.__map) window.__map.triggerRepaint();
+        });
+        if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
 const glowToggleBtn = document.getElementById('glowToggleBtn');
         const glowCustomColor = document.getElementById('glowCustomColor');
         function updateTrainGlowUI() {
