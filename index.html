@@ -1,14 +1,14 @@
 <!--
-列車即時偵測 v1270 註解版
+列車即時偵測 v1271 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度、開啟即偵測。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
 <!--
-列車即時偵測 v1270 註解版
+列車即時偵測 v1271 註解版
 功能：GPS+TDX時刻表/誤點推測搭乘車次、車次鎖定、到站警示、跟車模式、地圖2.5D/3D列車、日夜模式(自動18-05/日間/夜間)、跟車地名與推算速度。
 憑證由使用者在設定輸入，不寫入程式碼。
 -->
-<!-- 列車即時偵測 v1270 程式碼註解版
+<!-- 列車即時偵測 v1271 程式碼註解版
   功能：GPS+TDX時刻表/誤點推測搭乘車次、到站警示、地圖2.5D/3D列車、跟車模式
   跟車：時刻表推算位置、OSM軌道吸附對齊、提前連續滑動
   憑證：使用者設定輸入存localStorage，不寫入程式碼
@@ -873,7 +873,7 @@ body.immersive .header,body.immersive .control-panel{display:none!important}
 <body>
 
     <div class="header">
-        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1270</span></h1>
+        <h1 style="font-size:1rem;white-space:nowrap;">TDX 即時車次辨識 <span id="appVer" style="font-size:0.6rem;color:#94a3b8;font-weight:400;">v1271</span></h1>
         <div class="header-actions">
             <button type="button" id="topCollapseBtn" class="btn-api-toggle">收合 ▲</button>
             <button type="button" id="settingsBtn" class="btn-api-toggle">設定</button>
@@ -2689,12 +2689,21 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             const inst = window.XmasModels.create();
             const group = inst.group;
             // 原模型相對列車太高太寬，縮到接近列車高度；馴鹿朝 +Z（車頭方向），中心對齊定位點
-            group.scale.setScalar(0.25);
-            group.position.set(0, 0, -2.5);
+            group.scale.setScalar(0.19);
+            group.position.set(0, 0, -1.9);
             layer.santaMeshes = [];
             group.traverse(o => {
                 if (!o.isMesh) return;
                 o.frustumCulled = false;
+                // 【新增】聖誕組增亮：用原本貼圖當發光來源，白天晚上都不黯淡
+                (Array.isArray(o.material) ? o.material : [o.material]).forEach(mat => {
+                    if (mat && mat.isMeshStandardMaterial && mat.map && !mat.userData.santaBright) {
+                        mat.userData.santaBright = true;
+                        mat.emissiveMap = mat.map;
+                        mat.emissive = new THREE.Color(0xffffff);
+                        mat.emissiveIntensity = 0.38;
+                    }
+                });
                 // 被建築擋住的部分半透明顯示，跟普通列車同一套做法
                 const ghost = o.material.clone();
                 ghost.transparent = true; ghost.opacity = 0.4;
@@ -2704,6 +2713,28 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             layer.santa = inst;
             layer.santaGroup = group;
             layer.scene.add(group);
+            // 【新增】聖誕組專屬光影：地面／兩側／頭頂，跟設定開關、顏色、透明度
+            const gc = document.createElement('canvas'); gc.width = gc.height = 128;
+            const gx = gc.getContext('2d');
+            const grad = gx.createRadialGradient(64, 64, 4, 64, 64, 64);
+            grad.addColorStop(0, 'rgba(255,255,255,.85)');
+            grad.addColorStop(.45, 'rgba(255,255,255,.35)');
+            grad.addColorStop(1, 'rgba(255,255,255,0)');
+            gx.fillStyle = grad; gx.fillRect(0, 0, 128, 128);
+            layer.santaGlowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(gc), color: 0x2563eb, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+            layer.santaGlowSideMat = layer.santaGlowMat.clone();
+            const glow = new THREE.Group();
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 11), layer.santaGlowMat);
+            ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0.3, -1.9); glow.add(ground);
+            [-2, 2].forEach(x => {
+                const side = new THREE.Mesh(new THREE.PlaneGeometry(11, 4), layer.santaGlowSideMat);
+                side.rotation.y = Math.PI / 2; side.position.set(x, 1.8, -1.9); glow.add(side);
+            });
+            const top = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 11), layer.santaGlowMat);
+            top.rotation.x = -Math.PI / 2; top.position.set(0, 3.6, -1.9); glow.add(top);
+            glow.visible = false;
+            layer.santaGlow = glow;
+            layer.scene.add(glow);
         };
         let santaLoadPromise = null;
         window.__loadSantaModel = () => {
@@ -2719,7 +2750,7 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
                 const sc = document.createElement('script');
                 sc.src = 'https://xmas.local/xmas-models-v1.js';
                 sc.onload = () => window.XmasModels.ready.then(() => {
-                    setSantaStatus('聖誕老人模型已載入。');
+                    setSantaStatus('');
                     window.__attachSanta(window.__train3dLayer);
                     if (window.__map) window.__map.triggerRepaint();
                     resolve();
@@ -2734,8 +2765,11 @@ modelSel.addEventListener('change', () => TrainModels.setManual(modelSel.value))
             modelModeSel.addEventListener('change', () => {
                 trainModelMode = modelModeSel.value === 'santa' ? 'santa' : 'normal';
                 try { localStorage.setItem('train_model_mode', trainModelMode); } catch (e) {}
-                if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
-                else setSantaStatus('');
+                if (trainModelMode === 'santa') {
+                    // 【新增】剛選擇聖誕老人時自動切下雪，之後使用者可自己調回來
+                    if (window.__wxSnowForSanta) window.__wxSnowForSanta();
+                    window.__loadSantaModel().catch(() => {});
+                } else setSantaStatus('');
                 if (window.__map) window.__map.triggerRepaint();
             });
             if (trainModelMode === 'santa') window.__loadSantaModel().catch(() => {});
@@ -3870,6 +3904,8 @@ this.train = train; this.scene.add(train);
                         rigTrain(this, train); // 【修改】依車廂分組，供彎道彎曲使用
                         // 【新增】聖誕老人模式：記住圖層供模型掛載，選聖誕時載入 APK 內模型
                         window.__train3dLayer = this;
+                        // 【新增】圖層重建（切日夜間）時清掉舊聖誕組，重新掛回新場景
+                        this.santaGroup = null; this.santa = null; this.santaMeshes = []; this.santaGlow = null;
                         if (window.__trainModelMode && window.__trainModelMode() === 'santa' && window.__loadSantaModel)
                             window.__loadSantaModel().then(() => window.__attachSanta(this)).catch(() => {});
                         this.renderer = new THREE.WebGLRenderer({canvas: map.getCanvas(), context: gl, antialias: true});
@@ -3991,6 +4027,14 @@ if (this.modelKey !== key) {
                         // 【新增】聖誕老人模式：隱藏普通列車／光影／車燈，顯示聖誕組並依行駛狀態跑動
                         const santaActive = window.__trainModelMode && window.__trainModelMode() === 'santa' && !!this.santaGroup;
                         if (this.santaGroup) this.santaGroup.visible = santaActive;
+                        if (this.santaGlow) {
+                            this.santaGlow.visible = santaActive && trainGlowOn;
+                            if (santaActive) {
+                                this.santaGlowMat.color.set(trainGlowColor); this.santaGlowMat.opacity = trainGlowOpacity;
+                                const f = Math.abs(Math.sin((heading - this.map.getBearing()) * Math.PI / 180) * Math.sin(this.map.getPitch() * Math.PI / 180));
+                                this.santaGlowSideMat.color.set(trainGlowColor); this.santaGlowSideMat.opacity = trainGlowOpacity * f * f * (3 - 2 * f);
+                            }
+                        }
                         if (santaActive) {
                             this.rigs.forEach(r => { r.visible = false; });
                             if (this.glowShell) this.glowShell.visible = false;
@@ -4009,6 +4053,8 @@ if (this.modelKey !== key) {
                         // 【新增】不再清除深度（原本清除後列車整台蓋在建築上，像浮在空中）
 // 第一遍：只畫「在建築後面」的部分，半透明
 const glowOn = this.glowShell && this.glowShell.visible, lampOn = this.lamps && this.lamps.visible;
+const santaGlowOn = this.santaGlow && this.santaGlow.visible;
+if (this.santaGlow) this.santaGlow.visible = false;
 if (this.glowShell) this.glowShell.visible = false;
 if (this.lamps) this.lamps.visible = false;
 this.carMeshes.forEach(m => { m.material = m.userData.ghost; });
@@ -4018,6 +4064,7 @@ this.renderer.render(this.scene, this.camera);
 this.carMeshes.forEach(m => { m.material = m.userData.solid; });
 if (santaActive) this.santaMeshes.forEach(p => { p.mesh.material = p.solid; });
 if (this.glowShell) this.glowShell.visible = glowOn;
+if (this.santaGlow) this.santaGlow.visible = santaGlowOn;
 if (this.lamps) this.lamps.visible = lampOn;
                         this.renderer.render(this.scene, this.camera);
                         this.map.triggerRepaint();
@@ -6484,6 +6531,15 @@ function updateCrossingLayer() {
                 place(); applyTheme(); paint(); run(); fetchRain(); fetchWind();
             }
             const save = (k, v) => { localStorage.setItem(k, v); refresh(); };
+            // 【新增】選擇聖誕老人時切下雪（只在切換當下呼叫，使用者之後可自己調回來）
+            window.__wxSnowForSanta = () => {
+                on = true; rainOn = true; mode = 'manual'; ptype = 'snow';
+                if (manual <= 0) manual = 40;
+                localStorage.setItem('wx_on', '1'); localStorage.setItem('wx_rain_on', '1');
+                localStorage.setItem('wx_rain_mode', 'manual'); localStorage.setItem('wx_ptype', 'snow');
+                localStorage.setItem('wx_rain_amount', String(manual));
+                refresh();
+            };
             $('wxBtn').addEventListener('click', () => { on = !on; save('wx_on', on ? '1' : '0'); });
             $('wxSkyBtn').addEventListener('click', () => { skyOn = !skyOn; save('wx_sky_on', skyOn ? '1' : '0'); });
             $('wxDuskSw').addEventListener('click', () => { duskOn = !duskOn; if (!duskOn && sky === 'dusk') { sky = 'auto'; localStorage.setItem('wx_sky', sky); } save('wx_dusk_on', duskOn ? '1' : '0'); });
@@ -7103,7 +7159,7 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   const XG_AHEAD=250, XG_BEHIND=150, BRAKE_M=30;
   let ctx,loading=null,runBuf,bellBuf,brakeBuf,clicks,bedBuf,run=null,bell=null,k=0,nextAt=0,kmh=0,hist=[],braked='';
   // 【新增】聖誕老人蹄聲：音檔包在 APK 裡，取代列車行駛聲，音量固定、只隨車速提高頻率
-  let hoofBuf=null,hoofLoading=null,hoof=null,hoofFailed=false;
+  let hoofAudio=null,hoofFailed=false;
   const HOOF_VOL=.45;
   const on={xg:localStorage.getItem('snd_xg')!=='0',run:localStorage.getItem('snd_run')!=='0'};
   const bytes=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0)).buffer;
@@ -7140,12 +7196,14 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
   function gainNode(v,to){const g=ctx.createGain();g.gain.value=v;g.connect(to||ctx.destination);return g;}
   function stopRun(){if(!run)return;const r=run;run=null;fade(r.master,0,.3);setTimeout(()=>{r.bed.stop();r.master.disconnect();},1500);}
   function loadHoof(){
-    if(hoofBuf||hoofLoading||hoofFailed||!ctx)return;
-    hoofLoading=fetch('https://xmas.local/hoof-v1.mp3').then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer();})
-      .then(b=>ctx.decodeAudioData(b)).then(b=>{hoofBuf=b;})
-      .catch(e=>{hoofFailed=true;console.warn('蹄聲載入失敗，改用列車行駛聲',e);});
+    if(hoofAudio||hoofFailed)return;
+    hoofAudio=new Audio('https://xmas.local/hoof-v1.mp3');
+    hoofAudio.loop=true;hoofAudio.preload='auto';hoofAudio.volume=HOOF_VOL;
+    hoofAudio.preservesPitch=false;hoofAudio.mozPreservesPitch=false;hoofAudio.webkitPreservesPitch=false;
+    hoofAudio.addEventListener('error',()=>{hoofFailed=true;console.warn('蹄聲載入失敗，改用列車行駛聲');});
+    hoofAudio.load();
   }
-  function stopHoof(){if(!hoof)return;const h=hoof;hoof=null;fade(h.master,0,.3);setTimeout(()=>{try{h.src.stop();}catch(e){}h.master.disconnect();},1500);}
+  function stopHoof(){if(hoofAudio&&!hoofAudio.paused)hoofAudio.pause();}
   function stopBell(){if(!bell)return;const b=bell;bell=null;fade(b.g,0,.6);setTimeout(()=>{b.src.stop();b.g.disconnect();},3000);}
   function hit(t){const x=ctx.createBufferSource();x.buffer=clicks[k++%clicks.length];x.connect(run.master);x.start(t);}
   function brake(){
@@ -7195,11 +7253,11 @@ setInterval(bgTick,500);applyBgMusic();applyVol();
       else if(santa){
         // 聖誕老人：蹄聲取代列車行駛聲，音量固定，車速越快頻率越高；不播剎車聲
         stopRun();
-        if(!hoofBuf)loadHoof();
-        else{
-          if(!hoof){const master=gainNode(0),src=loop(hoofBuf,master);src.start();hoof={master,src};fade(master,HOOF_VOL,.3);}
-          const rate=Math.max(.55,Math.min(1.5,.55+kmh/130*.95));
-          hoof.src.playbackRate.setTargetAtTime(rate,ctx.currentTime,.3);
+        loadHoof();
+        if(hoofAudio){
+          hoofAudio.volume=HOOF_VOL;
+          hoofAudio.playbackRate=Math.max(.55,Math.min(1.5,.55+kmh/130*.95));
+          if(hoofAudio.paused)hoofAudio.play().catch(()=>{});
         }
       }
       else{
